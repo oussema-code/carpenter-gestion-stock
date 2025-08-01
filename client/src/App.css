@@ -1,0 +1,51 @@
+@import 'tailwindcss/base';
+@import 'tailwindcss/components';
+@import 'tailwindcss/utilities';
+
+/* BAM Brand Styles */
+@layer components {
+  .btn-bam-primary {
+    @apply bg-bam-orange-500 text-white px-6 py-2 rounded-lg hover:bg-bam-orange-600 transition-colors font-medium shadow-md;
+  }
+  
+  .btn-bam-secondary {
+    @apply bg-bam-navy-500 text-white px-6 py-2 rounded-lg hover:bg-bam-navy-600 transition-colors font-medium shadow-md;
+  }
+  
+  .card-bam {
+    @apply bg-white rounded-xl shadow-lg border border-gray-100 hover:shadow-xl transition-shadow duration-200;
+  }
+}
+
+/* Custom styles */
+.test-tailwind {
+  @apply bg-red-500 text-white p-4 rounded;
+}
+
+#root {
+  width: 100%;
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
+  max-width: none; /* Remove any max-width constraint */
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+}
+
+html {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Remove any container constraints */
+.container, .max-w-7xl, .max-w-6xl, .max-w-5xl, .max-w-4xl, .max-w-3xl, .max-w-2xl, .max-w-xl, .max-w-lg, .max-w-md, .max-w-sm {
+  max-width: none !important;
+  width: 100% !important;
+}

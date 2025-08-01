@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body { font-family: Arial, sans-serif; font-size: 12px; }
+        .header { text-align: center; background-color: #f0f8ff; padding: 10px; }
+        .company-name { font-size: 18px; font-weight: bold; color: #1f4e79; }
+        .contact-info { font-size: 10px; font-style: italic; margin-top: 5px; }
+        .title { font-size: 24px; font-weight: bold; color: #1f4e79; text-align: center; margin: 20px 0; }
+        .devis-info { margin: 10px 0; }
+        .client-info { margin: 20px 0; }
+        table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+        th { background-color: #4f81bd; color: white; padding: 8px; text-align: center; border: 1px solid black; }
+        td { padding: 8px; border: 1px solid black; text-align: center; }
+        .designation { text-align: left !important; }
+        .totals { margin-top: 20px; }
+        .totals-table { width: 50%; margin-left: auto; }
+        .company-info { margin-top: 30px; font-weight: bold; }
+        .signature { margin-top: 40px; display: flex; justify-content: space-between; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="company-name">BAM - Société de Menuiserie</div>
+        <div class="contact-info">Tél: 98920969/56100055 | Email: ste.menuiserie.bam@gmail.com | Tunis, Tunisia</div>
+    </div>
+    
+    <div class="title">DEVIS</div>
+    
+    <div class="devis-info">
+        <div style="float: left;">
+            <strong>N° {{devisId}}</strong><br>
+            <strong>Val {{validUntil}}</strong>
+        </div>
+        <div style="float: right;">
+            <strong>Date: {{date}}</strong>
+        </div>
+        <div style="clear: both;"></div>
+    </div>
+    
+    <div class="client-info">
+        <strong>Client:</strong><br>
+        {{clientName}}<br>
+        {{clientAddress}}<br>
+        Tél: {{clientPhone}}<br>
+        {{#if clientEmail}}Email: {{clientEmail}}{{/if}}
+    </div>
+    
+    <table>
+        <thead>
+            <tr>
+                <th>N°</th>
+                <th>Désignation</th>
+                <th>Qté</th>
+                <th>P.U.H.T</th>
+                <th>Taux TVA</th>
+                <th>Mont. H.T</th>
+                <th>Mont. TVA</th>
+                <th>Mont. T.T.C</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#each items}}
+            <tr>
+                <td>{{add @index 1}}</td>
+                <td class="designation">{{designation}}</td>
+                <td>{{quantity}}</td>
+                <td>{{unitPriceHT}}</td>
+                <td>{{tvaRate}}%</td>
+                <td>{{totalHT}}</td>
+                <td>{{totalTVA}}</td>
+                <td>{{totalTTC}}</td>
+            </tr>
+            {{/each}}
+        </tbody>
+    </table>
+    
+    <div class="totals">
+        <table class="totals-table">
+            <tr><td><strong>Total H.T:</strong></td><td><strong>{{totals.subtotalHT}}</strong></td></tr>
+            <tr><td><strong>FODEC (1%):</strong></td><td><strong>{{totals.fodec}}</strong></td></tr>
+            <tr><td><strong>Net à payer H.T:</strong></td><td><strong>{{totals.totalHT}}</strong></td></tr>
+            <tr><td><strong>Droit de timbre:</strong></td><td><strong>{{totals.droitTimbre}}</strong></td></tr>
+        </table>
+    </div>
+    
+    <div class="company-info">
+        T.V.A: 1734057 FAM 000<br>
+        RIB BIAT: 08046020011000322540
+    </div>
+    
+    <div style="margin-top: 20px; font-size: 9px; font-style: italic;">
+        Conditions: {{conditions}}
+    </div>
+    
+    <div class="signature">
+        <div><strong>Signature et cachet:</strong></div>
+        <div><strong>Bon pour accord:</strong></div>
+    </div>
+</body>
+</html>
