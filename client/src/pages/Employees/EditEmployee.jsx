@@ -36,13 +36,14 @@ const EditEmployee = () => {
 
       setOriginalEmployee(employee);
 
+      // Transform flat database structure to form structure
       const transformedData = {
-        firstName: employee.personalInfo?.firstName || '',
-        lastName: employee.personalInfo?.lastName || '',
-        phone: employee.contactInfo?.phone || '',
-        monthlySalary: employee.jobInfo?.monthlySalary?.toString() || '',
+        firstName: employee.firstName || '', // Use flat structure
+        lastName: employee.lastName || '',   // Use flat structure
+        phone: employee.phone || '',         // Use flat structure
+        monthlySalary: employee.monthlySalary?.toString() || '', // Use flat structure
         notes: employee.notes || '',
-        status: employee.status || 'active' // Include status
+        status: employee.status || 'active'
       };
 
       setFormData(transformedData);
@@ -59,28 +60,18 @@ const EditEmployee = () => {
     setSaving(true);
     
     try {
+      // Send flat structure that matches backend expectations
       const employeeData = {
-        ...originalEmployee,
-        personalInfo: {
-          ...originalEmployee.personalInfo,
-          firstName: formData.firstName,
-          lastName: formData.lastName
-        },
-        contactInfo: {
-          ...originalEmployee.contactInfo,
-          phone: formData.phone
-        },
-        jobInfo: {
-          ...originalEmployee.jobInfo,
-          monthlySalary: parseFloat(formData.monthlySalary),
-          hireDate: originalEmployee.jobInfo?.hireDate || new Date()
-        },
+        firstName: formData.firstName,
+        lastName: formData.lastName,
+        phone: formData.phone,
+        monthlySalary: parseFloat(formData.monthlySalary),
+        hireDate: originalEmployee.hireDate || new Date().toISOString().split('T')[0],
         notes: formData.notes || '',
-        status: formData.status, // Include status in update
-        employeeId: originalEmployee.employeeId,
-        bonuses: originalEmployee.bonuses,
-        createdBy: originalEmployee.createdBy
+        status: formData.status
       };
+
+      console.log('Sending employee update data:', employeeData); // Debug log
 
       await employeeService.updateEmployee(id, employeeData);
       alert('Employee updated successfully!');

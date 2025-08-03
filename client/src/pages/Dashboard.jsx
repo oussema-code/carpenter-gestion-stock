@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { statsService } from '../services/statsService';
-import { financeService } from '../services/financeService';
+import  financeService  from '../services/financeService';
 import { formatTND } from '../utils/formatCurrency';
 import { 
   ChartBarIcon, 

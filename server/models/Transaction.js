@@ -1,132 +1,220 @@
-const mongoose = require('mongoose');
+const { getDB } = require('../config/database');
 
-const transactionSchema = new mongoose.Schema({
-  transactionId: {
-    type: String,
-    required: [true, 'Please provide transaction ID'],
-    unique: true,
-    trim: true
-  },
-  type: {
-    type: String,
-    enum: ['income', 'expense'],
-    required: [true, 'Please specify transaction type']
-  },
-  category: {
-    type: String,
-    required: [true, 'Please provide category'],
-    enum: [
-      // Income categories
-      'Sales',
-      'Services',
-      'Other Income',
+const Transaction = {
+  async create(transactionData) {
+    const db = getDB();
+    const {
+      transactionId,
+      type,
+      category,
+      description,
+      amount,
+      currency = 'TND',
+      date,
+      paymentMethod,
+      reference = '',
+      clientId,
+      employeeId,
+      supplier_name = '',
+      supplier_contact = '',
+      status = 'completed',
+      notes = '',
+      createdBy
+    } = transactionData;
+    
+    try {
+      const stmt = db.prepare(`
+        INSERT INTO transactions (
+          transactionId, type, category, description, amount, currency,
+          date, paymentMethod, reference, clientId, employeeId,
+          supplier_name, supplier_contact, status, notes, createdBy
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
       
-      // Expense categories
-      'Materials',
-      'Labor',
-      'Equipment',
-      'Utilities',
-      'Rent',
-      'Insurance',
-      'Marketing',
-      'Office Supplies',
-      'Transportation',
-      'Professional Services',
-      'Maintenance',
-      'Salaries & Benefits',  // Added for employee salaries and bonuses
-      'Employee Bonuses',     // Added specifically for bonuses
-      'Other Expenses'
-    ]
-  },
-  description: {
-    type: String,
-    required: [true, 'Please provide description'],
-    trim: true,
-    maxlength: [200, 'Description cannot be more than 200 characters']
-  },
-  amount: {
-    type: Number,
-    required: [true, 'Please provide amount'],
-    min: [0.01, 'Amount must be greater than 0']
-  },
-  currency: {
-    type: String,
-    default: 'TND', // Changed from 'MAD' to 'TND'
-    enum: ['TND', 'USD', 'EUR'] // Changed MAD to TND
-  },
-  date: {
-    type: Date,
-    required: [true, 'Please provide transaction date'],
-    default: Date.now
-  },
-  paymentMethod: {
-    type: String,
-    enum: ['cash', 'check', 'bank-transfer', 'credit-card', 'mobile-payment'],
-    required: [true, 'Please specify payment method']
-  },
-  reference: {
-    type: String,
-    trim: true
-  },
-  client: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Client',
-    required: function() { return this.type === 'income'; }
-  },
-  employee: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Employee',
-    required: function() { return this.category === 'Salaries & Benefits' || this.category === 'Employee Bonuses'; }
-  },
-  supplier: {
-    name: String,
-    contact: String
-  },
-  attachments: [{
-    filename: String,
-    originalName: String,
-    mimetype: String,
-    size: Number,
-    uploadDate: {
-      type: Date,
-      default: Date.now
+      const result = stmt.run(
+        transactionId, type, category, description, amount, currency,
+        date, paymentMethod, reference, clientId, employeeId,
+        supplier_name, supplier_contact, status, notes, createdBy
+      );
+      
+      return this.findById(result.lastInsertRowid);
+    } catch (error) {
+      if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+        throw new Error('Transaction with this ID already exists');
+      }
+      throw error;
     }
-  }],
-  status: {
-    type: String,
-    enum: ['pending', 'completed', 'cancelled'],
-    default: 'completed'
   },
-  tags: [String],
-  notes: {
-    type: String,
-    maxlength: [500, 'Notes cannot be more than 500 characters']
+  
+  async findAll(options = {}) {
+    try {
+      const db = getDB();
+      
+      let query = `
+        SELECT t.*, 
+               e.firstName as employeeFirstName, 
+               e.lastName as employeeLastName, 
+               e.employeeId,
+               CASE 
+                 WHEN c.firstName IS NOT NULL THEN c.firstName || ' ' || c.lastName
+                 ELSE NULL 
+               END as clientName,
+               c.clientId
+        FROM transactions t
+        LEFT JOIN employees e ON t.employeeId = e.id
+        LEFT JOIN clients c ON t.clientId = c.id
+        WHERE 1=1
+      `;
+      const params = [];
+      
+      // EXCLUDE cancelled transactions
+      query += ` AND t.status != 'cancelled'`;
+      
+      // EXCLUDE ONLY Factures and Devis, but INCLUDE salary and advance transactions
+      query += ` AND t.description NOT LIKE '%Facture %'`;
+      query += ` AND t.description NOT LIKE '%Devis %'`;
+      
+      // Add other filters
+      if (options.type) {
+        query += ` AND t.type = ?`;
+        params.push(options.type);
+      }
+      
+      if (options.category) {
+        query += ` AND t.category = ?`;
+        params.push(options.category);
+      }
+      
+      if (options.status) {
+        query += ` AND t.status = ?`;
+        params.push(options.status);
+      }
+      
+      // Date range filtering
+      if (options.dateFrom && options.dateTo) {
+        query += ` AND t.date BETWEEN ? AND ?`;
+        params.push(options.dateFrom, options.dateTo);
+      }
+      
+      // Add ordering
+      query += ` ORDER BY t.date DESC, t.createdAt DESC`;
+      
+      // Add pagination
+      if (options.limit) {
+        query += ` LIMIT ?`;
+        params.push(options.limit);
+        
+        if (options.page && options.page > 1) {
+          const offset = (options.page - 1) * options.limit;
+          query += ` OFFSET ?`;
+          params.push(offset);
+        }
+      }
+      
+      console.log('Transaction query:', query);
+      console.log('Transaction params:', params);
+      
+      const stmt = db.prepare(query);
+      const transactions = stmt.all(...params);
+      
+      console.log(`Transaction findAll found ${transactions.length} transactions`);
+      
+      return transactions;
+    } catch (error) {
+      console.error('Error in Transaction.findAll:', error);
+      throw error;
+    }
   },
-  createdBy: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    required: true
-  },
-  approvedBy: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User'
-  },
-  approvedAt: Date
-}, {
-  timestamps: true
-});
 
-// Index for better search and filtering performance
-transactionSchema.index({ type: 1, date: -1 });
-transactionSchema.index({ category: 1 });
-transactionSchema.index({ status: 1 });
-transactionSchema.index({ client: 1 });
-transactionSchema.index({ employee: 1 });
-transactionSchema.index({ createdBy: 1 });
+  async count(options = {}) {
+    try {
+      const db = getDB();
+      
+      let query = `SELECT COUNT(*) as count FROM transactions WHERE 1=1`;
+      const params = [];
+      
+      // EXCLUDE cancelled transactions
+      query += ` AND status != 'cancelled'`;
+      
+      // EXCLUDE Factures and Devis transactions from count too
+      query += ` AND description NOT LIKE '%Facture %'`;
+      query += ` AND description NOT LIKE '%Devis %'`;
+      query += ` AND category NOT IN ('Sales', 'Quotes')`;
+      
+      // Add same filters as findAll
+      if (options.type) {
+        query += ` AND type = ?`;
+        params.push(options.type);
+      }
+      
+      if (options.category) {
+        query += ` AND category = ?`;
+        params.push(options.category);
+      }
+      
+      if (options.status) {
+        query += ` AND status = ?`;
+        params.push(options.status);
+      }
+      
+      // Date range filtering for count too
+      if (options.dateFrom && options.dateTo) {
+        query += ` AND date BETWEEN ? AND ?`;
+        params.push(options.dateFrom, options.dateTo);
+      }
+      
+      console.log('Count query:', query);
+      console.log('Count params:', params);
+      
+      const stmt = db.prepare(query);
+      const result = stmt.get(...params);
+      
+      return result.count;
+    } catch (error) {
+      console.error('Error in Transaction.count:', error);
+      throw error;
+    }
+  },
+  
+  async findById(id) {
+    const db = getDB();
+    const stmt = db.prepare('SELECT * FROM transactions WHERE id = ?');
+    return stmt.get(id);
+  },
+  
+  async update(id, updateData) {
+    const db = getDB();
+    
+    const fields = Object.keys(updateData);
+    const values = Object.values(updateData);
+    
+    const setClause = fields.map(field => `${field} = ?`).join(', ');
+    const query = `UPDATE transactions SET ${setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ?`;
+    
+    const stmt = db.prepare(query);
+    stmt.run(...values, id);
+    
+    return this.findById(id);
+  },
+  
+  async findByType(type) {
+    const db = getDB();
+    const stmt = db.prepare('SELECT * FROM transactions WHERE type = ? AND status != ? ORDER BY createdAt DESC');
+    return stmt.all(type, 'cancelled');
+  },
+  
+  async findByCategory(category) {
+    const db = getDB();
+    const stmt = db.prepare('SELECT * FROM transactions WHERE category = ? AND status != ? ORDER BY createdAt DESC');
+    return stmt.all(category, 'cancelled');
+  },
+  
+  async delete(id) {
+    const db = getDB();
+    // REMOVED: updatedAt since column doesn't exist
+    const stmt = db.prepare('UPDATE transactions SET status = ? WHERE id = ?');
+    stmt.run('cancelled', id);
+  }
+}
 
-// Virtual for formatted amount
-transactionSchema.virtual('formattedAmount').get(function() {
-  return `${this.amount.toFixed(2)} ${this.currency}`;
-});
-
-module.exports = mongoose.model('Transaction', transactionSchema);
+module.exports = Transaction;

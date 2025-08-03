@@ -1,4 +1,13 @@
 const Transaction = require('../models/Transaction');
+const { getDB } = require('../config/database');
+const ExcelJS = require('exceljs');
+
+// Helper function to generate transaction ID
+const generateTransactionId = () => {
+  const timestamp = Date.now().toString(36);
+  const randomStr = Math.random().toString(36).substring(2, 8);
+  return `TXN-${timestamp}-${randomStr}`.toUpperCase();
+};
 
 // @desc    Get all transactions
 // @route   GET /api/finance
@@ -6,33 +15,32 @@ const Transaction = require('../models/Transaction');
 const getTransactions = async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
-    const startIndex = (page - 1) * limit;
+    const limit = parseInt(req.query.limit) || 1000;
+    const { type, category, dateFrom, dateTo, year } = req.query;
 
-    const query = { status: { $ne: 'cancelled' } };
+    console.log('Finance query params:', { page, limit, type, category, dateFrom, dateTo, year });
+
+    const options = { page, limit };
     
-    if (req.query.type) {
-      query.type = req.query.type;
-    }
+    if (type) options.type = type;
+    if (category) options.category = category;
     
-    if (req.query.category) {
-      query.category = req.query.category;
+    // Handle year filter
+    if (year) {
+      const startDate = `${year}-01-01`;
+      const endDate = `${year}-12-31`;
+      options.dateFrom = startDate;
+      options.dateTo = endDate;
+      console.log(`Filtering transactions by year ${year}: ${startDate} to ${endDate}`);
+    } else if (dateFrom && dateTo) {
+      options.dateFrom = dateFrom;
+      options.dateTo = dateTo;
     }
 
-    if (req.query.dateFrom && req.query.dateTo) {
-      query.date = {
-        $gte: new Date(req.query.dateFrom),
-        $lte: new Date(req.query.dateTo)
-      };
-    }
+    const transactions = await Transaction.findAll(options);
+    const total = await Transaction.count(options);
 
-    const total = await Transaction.countDocuments(query);
-    const transactions = await Transaction.find(query)
-      .populate('client', 'personalInfo companyInfo contactInfo')
-      .populate('createdBy', 'name email')
-      .skip(startIndex)
-      .limit(limit)
-      .sort({ date: -1 });
+    console.log(`Found ${transactions.length} transactions for query, total: ${total}`);
 
     res.json({
       transactions,
@@ -41,6 +49,7 @@ const getTransactions = async (req, res) => {
       totalItems: total
     });
   } catch (error) {
+    console.error('Error in getTransactions:', error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -50,10 +59,7 @@ const getTransactions = async (req, res) => {
 // @access  Private
 const getTransaction = async (req, res) => {
   try {
-    const transaction = await Transaction.findById(req.params.id)
-      .populate('client', 'personalInfo companyInfo contactInfo')
-      .populate('createdBy', 'name email')
-      .populate('approvedBy', 'name email');
+    const transaction = await Transaction.findById(req.params.id);
 
     if (!transaction) {
       return res.status(404).json({ message: 'Transaction not found' });
@@ -61,6 +67,7 @@ const getTransaction = async (req, res) => {
 
     res.json(transaction);
   } catch (error) {
+    console.error('Error in getTransaction:', error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -70,18 +77,52 @@ const getTransaction = async (req, res) => {
 // @access  Private
 const createTransaction = async (req, res) => {
   try {
+    const {
+      type,
+      category,
+      description,
+      amount,
+      currency = 'TND',
+      date,
+      paymentMethod = 'cash',
+      reference = '',
+      clientId,
+      employeeId,
+      supplier_name = '',
+      supplier_contact = '',
+      status = 'completed',
+      notes = ''
+    } = req.body;
+
+    // Validate payment method
+    const validPaymentMethods = ['cash', 'virement-bancaire', 'kembyela', 'check', 'credit-card'];
+    if (!validPaymentMethods.includes(paymentMethod)) {
+      return res.status(400).json({ message: 'Invalid payment method' });
+    }
+
     const transactionData = {
-      ...req.body,
-      createdBy: req.user._id
+      type,
+      category,
+      description,
+      amount,
+      currency,
+      date,
+      paymentMethod,
+      reference,
+      clientId,
+      employeeId,
+      supplier_name,
+      supplier_contact,
+      status,
+      notes,
+      transactionId: generateTransactionId(),
+      createdBy: req.user.id
     };
 
     const transaction = await Transaction.create(transactionData);
-    const populatedTransaction = await Transaction.findById(transaction._id)
-      .populate('client', 'personalInfo companyInfo contactInfo')
-      .populate('createdBy', 'name email');
-
-    res.status(201).json(populatedTransaction);
+    res.status(201).json(transaction);
   } catch (error) {
+    console.error('Error in createTransaction:', error);
     res.status(400).json({ message: error.message });
   }
 };
@@ -98,20 +139,15 @@ const updateTransaction = async (req, res) => {
     }
 
     // Only allow creator or manager/admin to update
-    if (transaction.createdBy.toString() !== req.user._id.toString() && 
+    if (transaction.createdBy.toString() !== req.user.id.toString() && 
         req.user.role !== 'admin' && req.user.role !== 'manager') {
       return res.status(403).json({ message: 'Not authorized to update this transaction' });
     }
 
-    const updatedTransaction = await Transaction.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      { new: true, runValidators: true }
-    ).populate('client', 'personalInfo companyInfo contactInfo')
-     .populate('createdBy', 'name email');
-
+    const updatedTransaction = await Transaction.update(req.params.id, req.body);
     res.json(updatedTransaction);
   } catch (error) {
+    console.error('Error in updateTransaction:', error);
     res.status(400).json({ message: error.message });
   }
 };
@@ -128,11 +164,10 @@ const deleteTransaction = async (req, res) => {
     }
 
     // Soft delete - change status to cancelled
-    transaction.status = 'cancelled';
-    await transaction.save();
-
+    await Transaction.delete(req.params.id);
     res.json({ message: 'Transaction cancelled successfully' });
   } catch (error) {
+    console.error('Error in deleteTransaction:', error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -142,15 +177,10 @@ const deleteTransaction = async (req, res) => {
 // @access  Private
 const getTransactionsByType = async (req, res) => {
   try {
-    const transactions = await Transaction.find({ 
-      type: req.params.type,
-      status: 'completed'
-    }).populate('client', 'personalInfo companyInfo contactInfo')
-      .populate('createdBy', 'name email')
-      .sort({ date: -1 });
-
+    const transactions = await Transaction.findByType(req.params.type);
     res.json(transactions);
   } catch (error) {
+    console.error('Error in getTransactionsByType:', error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -160,15 +190,10 @@ const getTransactionsByType = async (req, res) => {
 // @access  Private
 const getTransactionsByCategory = async (req, res) => {
   try {
-    const transactions = await Transaction.find({ 
-      category: req.params.category,
-      status: 'completed'
-    }).populate('client', 'personalInfo companyInfo contactInfo')
-      .populate('createdBy', 'name email')
-      .sort({ date: -1 });
-
+    const transactions = await Transaction.findByCategory(req.params.category);
     res.json(transactions);
   } catch (error) {
+    console.error('Error in getTransactionsByCategory:', error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -178,90 +203,100 @@ const getTransactionsByCategory = async (req, res) => {
 // @access  Private (Manager/Admin)
 const getFinancialSummary = async (req, res) => {
   try {
-    const currentDate = new Date();
-    const currentMonth = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
-    const currentYear = new Date(currentDate.getFullYear(), 0, 1);
-
+    const db = getDB();
+    
     // Total income and expenses
-    const [totalIncome, totalExpenses, monthlyIncome, monthlyExpenses] = await Promise.all([
-      Transaction.aggregate([
-        { $match: { type: 'income', status: 'completed' } },
-        { $group: { _id: null, total: { $sum: '$amount' } } }
-      ]),
-      Transaction.aggregate([
-        { $match: { type: 'expense', status: 'completed' } },
-        { $group: { _id: null, total: { $sum: '$amount' } } }
-      ]),
-      Transaction.aggregate([
-        { $match: { type: 'income', status: 'completed', date: { $gte: currentMonth } } },
-        { $group: { _id: null, total: { $sum: '$amount' } } }
-      ]),
-      Transaction.aggregate([
-        { $match: { type: 'expense', status: 'completed', date: { $gte: currentMonth } } },
-        { $group: { _id: null, total: { $sum: '$amount' } } }
-      ])
-    ]);
+    const totalIncomeStmt = db.prepare(`
+      SELECT COALESCE(SUM(amount), 0) as total 
+      FROM transactions 
+      WHERE type = 'income' AND status = 'completed'
+    `);
+    const totalIncome = totalIncomeStmt.get().total;
+    
+    const totalExpensesStmt = db.prepare(`
+      SELECT COALESCE(SUM(amount), 0) as total 
+      FROM transactions 
+      WHERE type = 'expense' AND status = 'completed'
+    `);
+    const totalExpenses = totalExpensesStmt.get().total;
+
+    // Current month data
+    const currentMonth = new Date();
+    const monthlyIncomeStmt = db.prepare(`
+      SELECT COALESCE(SUM(amount), 0) as total 
+      FROM transactions 
+      WHERE type = 'income' 
+      AND status = 'completed'
+      AND strftime('%m', date) = ? 
+      AND strftime('%Y', date) = ?
+    `);
+    const monthlyIncome = monthlyIncomeStmt.get(
+      (currentMonth.getMonth() + 1).toString().padStart(2, '0'),
+      currentMonth.getFullYear().toString()
+    ).total;
+    
+    const monthlyExpensesStmt = db.prepare(`
+      SELECT COALESCE(SUM(amount), 0) as total 
+      FROM transactions 
+      WHERE type = 'expense' 
+      AND status = 'completed'
+      AND strftime('%m', date) = ? 
+      AND strftime('%Y', date) = ?
+    `);
+    const monthlyExpenses = monthlyExpensesStmt.get(
+      (currentMonth.getMonth() + 1).toString().padStart(2, '0'),
+      currentMonth.getFullYear().toString()
+    ).total;
 
     res.json({
-      totalIncome: totalIncome[0]?.total || 0,
-      totalExpenses: totalExpenses[0]?.total || 0,
-      monthlyIncome: monthlyIncome[0]?.total || 0,
-      monthlyExpenses: monthlyExpenses[0]?.total || 0,
-      profit: (totalIncome[0]?.total || 0) - (totalExpenses[0]?.total || 0),
-      monthlyProfit: (monthlyIncome[0]?.total || 0) - (monthlyExpenses[0]?.total || 0)
+      totalIncome,
+      totalExpenses,
+      monthlyIncome,
+      monthlyExpenses,
+      profit: totalIncome - totalExpenses,
+      monthlyProfit: monthlyIncome - monthlyExpenses
     });
   } catch (error) {
+    console.error('Error in getFinancialSummary:', error);
     res.status(500).json({ message: error.message });
   }
 };
 
 // @desc    Get monthly financial report
-// @route   GET /api/finance/report/monthly
+// @route   GET /api/finance/reports/monthly
 // @access  Private (Manager/Admin)
 const getMonthlyReport = async (req, res) => {
   try {
     const year = parseInt(req.query.year) || new Date().getFullYear();
+    const db = getDB();
 
-    const monthlyData = await Transaction.aggregate([
-      {
-        $match: {
-          status: 'completed',
-          date: {
-            $gte: new Date(year, 0, 1),
-            $lt: new Date(year + 1, 0, 1)
-          }
-        }
-      },
-      {
-        $group: {
-          _id: {
-            month: { $month: '$date' },
-            type: '$type'
-          },
-          total: { $sum: '$amount' }
-        }
-      },
-      {
-        $group: {
-          _id: '$_id.month',
-          income: {
-            $sum: {
-              $cond: [{ $eq: ['$_id.type', 'income'] }, '$total', 0]
-            }
-          },
-          expenses: {
-            $sum: {
-              $cond: [{ $eq: ['$_id.type', 'expense'] }, '$total', 0]
-            }
-          }
-        }
-      },
-      { $sort: { _id: 1 } }
-    ]);
+    const monthlyDataStmt = db.prepare(`
+      SELECT 
+        strftime('%m', date) as month,
+        type,
+        SUM(amount) as total
+      FROM transactions 
+      WHERE strftime('%Y', date) = ? 
+      AND status = 'completed'
+      GROUP BY strftime('%m', date), type
+      ORDER BY month
+    `);
+    
+    const monthlyData = monthlyDataStmt.all(year.toString());
+    
+    // Process data for frontend
+    const processedData = {};
+    monthlyData.forEach(item => {
+      const monthNum = parseInt(item.month);
+      if (!processedData[monthNum]) {
+        processedData[monthNum] = { month: monthNum, income: 0, expenses: 0 };
+      }
+      processedData[monthNum][item.type === 'income' ? 'income' : 'expenses'] = item.total;
+    });
 
     // Fill missing months with zeros
     const fullYearData = Array.from({ length: 12 }, (_, i) => {
-      const monthData = monthlyData.find(item => item._id === i + 1);
+      const monthData = processedData[i + 1];
       return {
         month: i + 1,
         income: monthData?.income || 0,
@@ -272,246 +307,7 @@ const getMonthlyReport = async (req, res) => {
 
     res.json(fullYearData);
   } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-// Add this new function to get employee-related expenses filtered by status
-const getEmployeeExpenses = async (req, res) => {
-  try {
-    const { year, includeInactive = false } = req.query;
-    
-    let matchConditions = {
-      type: 'expense',
-      category: { $in: ['Salaries & Benefits', 'Employee Bonuses'] },
-      status: 'completed'
-    };
-
-    if (year) {
-      const startOfYear = new Date(year, 0, 1);
-      const endOfYear = new Date(year, 11, 31, 23, 59, 59);
-      matchConditions.date = { $gte: startOfYear, $lte: endOfYear };
-    }
-
-    // Get all employee-related transactions
-    let transactions = await Transaction.find(matchConditions)
-      .populate('employee', 'personalInfo status employeeId')
-      .populate('createdBy', 'name email')
-      .sort({ date: -1 });
-
-    // Filter out transactions for inactive employees unless explicitly requested
-    if (!includeInactive) {
-      transactions = transactions.filter(transaction => 
-        transaction.employee && transaction.employee.status === 'active'
-      );
-    }
-
-    const totalExpenses = transactions.reduce((sum, transaction) => sum + transaction.amount, 0);
-    
-    // Group by employee
-    const employeeExpenses = transactions.reduce((acc, transaction) => {
-      if (!transaction.employee) return acc;
-      
-      const employeeId = transaction.employee._id.toString();
-      if (!acc[employeeId]) {
-        acc[employeeId] = {
-          employee: transaction.employee,
-          totalAmount: 0,
-          transactions: []
-        };
-      }
-      acc[employeeId].totalAmount += transaction.amount;
-      acc[employeeId].transactions.push(transaction);
-      return acc;
-    }, {});
-
-    res.json({
-      totalExpenses,
-      transactionCount: transactions.length,
-      employeeExpenses: Object.values(employeeExpenses),
-      transactions
-    });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-// Add this new function to get filtered financial data
-const getFilteredFinancialData = async (req, res) => {
-  try {
-    const { year = new Date().getFullYear(), includeInactive = false } = req.query;
-    
-    const startOfYear = new Date(year, 0, 1);
-    const endOfYear = new Date(year, 11, 31, 23, 59, 59);
-
-    // Base match conditions
-    let matchConditions = {
-      status: 'completed',
-      date: { $gte: startOfYear, $lte: endOfYear }
-    };
-
-    // Get all transactions with employee data
-    let transactions = await Transaction.aggregate([
-      { $match: matchConditions },
-      {
-        $lookup: {
-          from: 'employees',
-          localField: 'employee',
-          foreignField: '_id',
-          as: 'employeeData'
-        }
-      },
-      {
-        $addFields: {
-          // Include transaction if:
-          // 1. It's not employee-related (no employee field), OR
-          // 2. includeInactive is true, OR  
-          // 3. Employee is active
-          shouldInclude: {
-            $cond: {
-              if: { $eq: [{ $size: '$employeeData' }, 0] }, // No employee data
-              then: true, // Include non-employee transactions
-              else: {
-                $cond: {
-                  if: includeInactive,
-                  then: true, // Include all if requested
-                  else: { $eq: [{ $arrayElemAt: ['$employeeData.status', 0] }, 'active'] } // Only active employees
-                }
-              }
-            }
-          }
-        }
-      },
-      { $match: { shouldInclude: true } },
-      {
-        $project: {
-          employeeData: 0,
-          shouldInclude: 0
-        }
-      }
-    ]);
-
-    // Calculate totals
-    const income = transactions.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
-    const expenses = transactions.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
-    const profit = income - expenses;
-
-    // Calculate employee-specific expenses
-    const employeeExpenses = transactions.filter(t => 
-      t.category === 'Employee Bonuses' || t.category === 'Salaries & Benefits'
-    ).reduce((sum, t) => sum + t.amount, 0);
-
-    res.json({
-      year: parseInt(year),
-      includeInactive: includeInactive,
-      summary: {
-        totalIncome: income,
-        totalExpenses: expenses,
-        profit: profit,
-        employeeExpenses: employeeExpenses
-      },
-      transactionCount: transactions.length,
-      transactions: transactions
-    });
-
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-// Update the monthly report function to filter inactive employees
-const getMonthlyReportFiltered = async (req, res) => {
-  try {
-    const { year = new Date().getFullYear() } = req.query;
-    
-    const startOfYear = new Date(year, 0, 1);
-    const endOfYear = new Date(year, 11, 31, 23, 59, 59);
-
-    const monthlyData = await Transaction.aggregate([
-      {
-        $match: {
-          status: 'completed',
-          date: { $gte: startOfYear, $lte: endOfYear }
-        }
-      },
-      {
-        $lookup: {
-          from: 'employees',
-          localField: 'employee', 
-          foreignField: '_id',
-          as: 'employeeData'
-        }
-      },
-      {
-        $addFields: {
-          // Exclude employee expenses if employee is inactive
-          shouldInclude: {
-            $cond: {
-              if: { $eq: [{ $size: '$employeeData' }, 0] }, // No employee data (non-employee transaction)
-              then: true,
-              else: { 
-                $cond: {
-                  if: { 
-                    $in: ['$category', ['Employee Bonuses', 'Salaries & Benefits']] 
-                  },
-                  then: { $eq: [{ $arrayElemAt: ['$employeeData.status', 0] }, 'active'] }, // Only active employees for salary/bonus
-                  else: true // Include all other transactions
-                }
-              }
-            }
-          }
-        }
-      },
-      { $match: { shouldInclude: true } },
-      {
-        $group: {
-          _id: {
-            month: { $month: '$date' },
-            type: '$type'
-          },
-          total: { $sum: '$amount' }
-        }
-      },
-      {
-        $group: {
-          _id: '$_id.month',
-          income: {
-            $sum: {
-              $cond: [{ $eq: ['$_id.type', 'income'] }, '$total', 0]
-            }
-          },
-          expenses: {
-            $sum: {
-              $cond: [{ $eq: ['$_id.type', 'expense'] }, '$total', 0]
-            }
-          }
-        }
-      },
-      { $sort: { '_id': 1 } }
-    ]);
-
-    // Fill in missing months with zero values
-    const fullYearData = Array.from({ length: 12 }, (_, i) => {
-      const monthData = monthlyData.find(item => item._id === i + 1);
-      return {
-        month: i + 1,
-        income: monthData?.income || 0,
-        expenses: monthData?.expenses || 0,
-        profit: (monthData?.income || 0) - (monthData?.expenses || 0)
-      };
-    });
-
-    res.json({
-      year: parseInt(year),
-      monthlyData: fullYearData,
-      summary: {
-        totalIncome: fullYearData.reduce((sum, m) => sum + m.income, 0),
-        totalExpenses: fullYearData.reduce((sum, m) => sum + m.expenses, 0),
-        totalProfit: fullYearData.reduce((sum, m) => sum + m.profit, 0)
-      }
-    });
-
-  } catch (error) {
+    console.error('Error in getMonthlyReport:', error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -527,28 +323,16 @@ const getTransactionsByDateRange = async (req, res) => {
       return res.status(400).json({ message: 'Start date and end date are required' });
     }
 
-    const query = {
-      status: 'completed',
-      date: {
-        $gte: new Date(startDate),
-        $lte: new Date(endDate)
-      }
+    const options = {
+      dateFrom: startDate,
+      dateTo: endDate
     };
+    
+    if (type) options.type = type;
+    if (category) options.category = category;
 
-    if (type) {
-      query.type = type;
-    }
-
-    if (category) {
-      query.category = category;
-    }
-
-    const transactions = await Transaction.find(query)
-      .populate('client', 'personalInfo companyInfo contactInfo')
-      .populate('employee', 'personalInfo')
-      .populate('createdBy', 'name email')
-      .sort({ date: -1 });
-
+    const transactions = await Transaction.findAll(options);
+    
     // Calculate totals
     const totalIncome = transactions
       .filter(t => t.type === 'income')
@@ -572,56 +356,121 @@ const getTransactionsByDateRange = async (req, res) => {
       }
     });
   } catch (error) {
+    console.error('Error in getTransactionsByDateRange:', error);
     res.status(500).json({ message: error.message });
   }
 };
 
-// Add this method if missing:
-const getYearlyFinancialReport = async (req, res) => {
+// @desc    Get employee expenses
+// @route   GET /api/finance/employee-expenses
+// @access  Private (Manager/Admin)
+const getEmployeeExpenses = async (req, res) => {
   try {
     const { year = new Date().getFullYear() } = req.query;
-    const yearInt = parseInt(year);
+    const db = getDB();
 
-    // Get monthly data (existing logic from your controller)
-    const monthlyData = await Transaction.aggregate([
-      {
-        $match: {
-          date: {
-            $gte: new Date(yearInt, 0, 1),
-            $lt: new Date(yearInt + 1, 0, 1)
-          }
-        }
-      },
-      {
-        $group: {
-          _id: {
-            month: { $month: '$date' },
-            type: '$type'
-          },
-          total: { $sum: '$amount' }
-        }
-      },
-      {
-        $group: {
-          _id: '$_id.month',
-          income: {
-            $sum: {
-              $cond: [{ $eq: ['$_id.type', 'income'] }, '$total', 0]
-            }
-          },
-          expenses: {
-            $sum: {
-              $cond: [{ $eq: ['$_id.type', 'expense'] }, '$total', 0]
-            }
-          }
-        }
-      },
-      { $sort: { _id: 1 } }
-    ]);
+    const employeeExpensesStmt = db.prepare(`
+      SELECT 
+        t.*,
+        e.firstName,
+        e.lastName,
+        e.employeeId,
+        e.status as employeeStatus
+      FROM transactions t
+      LEFT JOIN employees e ON t.employeeId = e.id
+      WHERE t.type = 'expense' 
+      AND t.category IN ('Salaries & Benefits', 'Employee Bonuses')
+      AND t.status = 'completed'
+      AND strftime('%Y', t.date) = ?
+      ORDER BY t.date DESC
+    `);
+    
+    const transactions = employeeExpensesStmt.all(year.toString());
+    const totalExpenses = transactions.reduce((sum, t) => sum + t.amount, 0);
 
-    // Fill missing months with zeros
+    res.json({
+      year: parseInt(year),
+      totalExpenses,
+      transactionCount: transactions.length,
+      transactions
+    });
+  } catch (error) {
+    console.error('Error in getEmployeeExpenses:', error);
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Get filtered financial data
+// @route   GET /api/finance/filtered
+// @access  Private
+const getFilteredFinancialData = async (req, res) => {
+  try {
+    const { startDate, endDate, type, category } = req.query;
+    
+    const options = {};
+    if (startDate && endDate) {
+      options.dateFrom = startDate;
+      options.dateTo = endDate;
+    }
+    if (type) options.type = type;
+    if (category) options.category = category;
+
+    const transactions = await Transaction.findAll(options);
+    res.json(transactions);
+  } catch (error) {
+    console.error('Error in getFilteredFinancialData:', error);
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Get monthly report with filters
+// @route   GET /api/finance/reports/monthly-filtered
+// @access  Private
+const getMonthlyReportFiltered = async (req, res) => {
+  try {
+    const { year = new Date().getFullYear(), type, category } = req.query;
+    const db = getDB();
+
+    let query = `
+      SELECT 
+        strftime('%m', date) as month,
+        type,
+        SUM(amount) as total
+      FROM transactions 
+      WHERE strftime('%Y', date) = ? 
+      AND status = 'completed'
+    `;
+    
+    const params = [year.toString()];
+    
+    if (type) {
+      query += ' AND type = ?';
+      params.push(type);
+    }
+    
+    if (category) {
+      query += ' AND category = ?';
+      params.push(category);
+    }
+    
+    query += ' GROUP BY strftime("%m", date), type ORDER BY month';
+
+    const monthlyDataStmt = db.prepare(query);
+    const monthlyData = monthlyDataStmt.all(...params);
+    
+    // Process data
+    const processedData = {};
+    monthlyData.forEach(item => {
+      const monthNum = parseInt(item.month);
+      if (!processedData[monthNum]) {
+        processedData[monthNum] = { month: monthNum, income: 0, expenses: 0 };
+      }
+      processedData[monthNum][item.type === 'income' ? 'income' : 'expenses'] = item.total;
+    });
+
+    // Fill missing months
     const fullYearData = Array.from({ length: 12 }, (_, i) => {
-      const monthData = monthlyData.find(item => item._id === i + 1);
+      const monthData = processedData[i + 1];
       return {
         month: i + 1,
         income: monthData?.income || 0,
@@ -630,49 +479,472 @@ const getYearlyFinancialReport = async (req, res) => {
       };
     });
 
-    // Get expense categories
-    const expenseCategories = await Transaction.aggregate([
-      {
-        $match: {
-          type: 'expense',
-          date: {
-            $gte: new Date(yearInt, 0, 1),
-            $lt: new Date(yearInt + 1, 0, 1)
-          }
-        }
-      },
-      {
-        $group: {
-          _id: '$category',
-          total: { $sum: '$amount' }
-        }
-      },
-      { $sort: { total: -1 } }
-    ]);
+    res.json(fullYearData);
+  } catch (error) {
+    console.error('Error in getMonthlyReportFiltered:', error);
+    res.status(500).json({ message: error.message });
+  }
+};
 
-    // Calculate summary
-    const totalIncome = fullYearData.reduce((sum, month) => sum + month.income, 0);
-    const totalExpenses = fullYearData.reduce((sum, month) => sum + month.expenses, 0);
+// @desc    Get yearly financial report
+// @route   GET /api/finance/reports/yearly
+// @access  Private (Manager/Admin)
+const getYearlyFinancialReport = async (req, res) => {
+  try {
+    const { startYear, endYear } = req.query;
+    const currentYear = new Date().getFullYear();
+    const fromYear = parseInt(startYear) || currentYear - 4;
+    const toYear = parseInt(endYear) || currentYear;
+    
+    const db = getDB();
+
+    const yearlyDataStmt = db.prepare(`
+      SELECT 
+        strftime('%Y', date) as year,
+        type,
+        SUM(amount) as total
+      FROM transactions 
+      WHERE strftime('%Y', date) BETWEEN ? AND ?
+      AND status = 'completed'
+      GROUP BY strftime('%Y', date), type
+      ORDER BY year
+    `);
+    
+    const yearlyData = yearlyDataStmt.all(fromYear.toString(), toYear.toString());
+    
+    // Process data
+    const processedData = {};
+    yearlyData.forEach(item => {
+      const year = parseInt(item.year);
+      if (!processedData[year]) {
+        processedData[year] = { year, income: 0, expenses: 0 };
+      }
+      processedData[year][item.type === 'income' ? 'income' : 'expenses'] = item.total;
+    });
+
+    // Fill missing years
+    const yearsRange = [];
+    for (let year = fromYear; year <= toYear; year++) {
+      const yearData = processedData[year];
+      yearsRange.push({
+        year,
+        income: yearData?.income || 0,
+        expenses: yearData?.expenses || 0,
+        profit: (yearData?.income || 0) - (yearData?.expenses || 0)
+      });
+    }
+
+    res.json(yearsRange);
+  } catch (error) {
+    console.error('Error in getYearlyFinancialReport:', error);
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Get yearly financial bilan/report
+// @route   GET /api/finance/reports/bilan
+// @access  Private (Manager/Admin)
+const getYearlyBilan = async (req, res) => {
+  try {
+    const year = parseInt(req.query.year) || new Date().getFullYear();
+    const db = getDB();
+
+    console.log('Fetching bilan data for year:', year);
+
+    // Get ALL individual transactions for the year
+    const allTransactionsStmt = db.prepare(`
+      SELECT 
+        type,
+        amount,
+        category,
+        strftime('%m', date) as month
+      FROM transactions 
+      WHERE strftime('%Y', date) = ? 
+      AND status = 'completed'
+      ORDER BY date
+    `);
+    const allTransactions = allTransactionsStmt.all(year.toString());
+
+    console.log(`Found ${allTransactions.length} transactions for bilan year ${year}`);
+
+    // Process monthly data correctly
+    const monthlyData = Array.from({ length: 12 }, (_, i) => ({
+      month: i + 1,
+      income: 0,
+      expenses: 0,
+      profit: 0
+    }));
+
+    // Calculate totals by processing each transaction
+    let totalIncome = 0;
+    let totalExpenses = 0;
+
+    allTransactions.forEach(transaction => {
+      const monthIndex = parseInt(transaction.month) - 1;
+      const amount = parseFloat(transaction.amount) || 0;
+      
+      if (transaction.type === 'income') {
+        monthlyData[monthIndex].income += amount;
+        totalIncome += amount;
+      } else if (transaction.type === 'expense') {
+        monthlyData[monthIndex].expenses += amount;
+        totalExpenses += amount;
+      }
+    });
+
+    // Calculate profit for each month
+    monthlyData.forEach(month => {
+      month.profit = month.income - month.expenses;
+    });
+
     const netProfit = totalIncome - totalExpenses;
     const profitMargin = totalIncome > 0 ? (netProfit / totalIncome) * 100 : 0;
 
-    res.json({
-      year: yearInt,
-      monthlyData: fullYearData,
-      expenseCategories: expenseCategories.map(cat => ({
-        name: cat._id,
-        amount: cat.total
-      })),
+    // Get expense categories
+    const expenseCategoriesStmt = db.prepare(`
+      SELECT 
+        category,
+        SUM(amount) as total,
+        COUNT(*) as count
+      FROM transactions 
+      WHERE type = 'expense' 
+      AND status = 'completed'
+      AND strftime('%Y', date) = ?
+      GROUP BY category
+      ORDER BY total DESC
+    `);
+    const expenseCategories = expenseCategoriesStmt.all(year.toString()).map(category => ({
+      name: category.category,
+      amount: category.total,
+      count: category.count
+    }));
+
+    // Get income categories
+    const incomeCategoriesStmt = db.prepare(`
+      SELECT 
+        category,
+        SUM(amount) as total,
+        COUNT(*) as count
+      FROM transactions 
+      WHERE type = 'income' 
+      AND status = 'completed'
+      AND strftime('%Y', date) = ?
+      GROUP BY category
+      ORDER BY total DESC
+    `);
+    const incomeCategories = incomeCategoriesStmt.all(year.toString()).map(category => ({
+      name: category.category,
+      amount: category.total,
+      count: category.count
+    }));
+
+    const response = {
+      year: year,
       summary: {
-        totalIncome,
-        totalExpenses,
-        netProfit,
-        profitMargin
+        totalIncome: totalIncome,
+        totalExpenses: totalExpenses,
+        netProfit: netProfit,
+        profitMargin: profitMargin
+      },
+      monthlyData: monthlyData,
+      expenseCategories: expenseCategories,
+      incomeCategories: incomeCategories,
+      statistics: {
+        totalTransactions: allTransactions.length,
+        avgMonthlyIncome: totalIncome / 12,
+        avgMonthlyExpenses: totalExpenses / 12
+      }
+    };
+
+    console.log('Bilan response summary:', {
+      year: response.year,
+      totalIncome: response.summary.totalIncome,
+      totalExpenses: response.summary.totalExpenses,
+      netProfit: response.summary.netProfit,
+      profitMargin: response.summary.profitMargin,
+      transactionCount: allTransactions.length
+    });
+
+    res.json(response);
+  } catch (error) {
+    console.error('Error in getYearlyBilan:', error);
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Export yearly bilan to Excel
+// @route   GET /api/finance/reports/bilan/export
+// @access  Private (Manager/Admin)
+const getYearlyBilanExport = async (req, res) => {
+  try {
+    const year = parseInt(req.query.year) || new Date().getFullYear();
+    const db = getDB();
+
+    console.log('Exporting bilan data for year:', year);
+
+    // USE THE SAME LOGIC AS getYearlyBilan - Get ALL individual transactions
+    const allTransactionsStmt = db.prepare(`
+      SELECT 
+        type,
+        amount,
+        category,
+        strftime('%m', date) as month
+      FROM transactions 
+      WHERE strftime('%Y', date) = ? 
+      AND status = 'completed'
+      ORDER BY date
+    `);
+    const allTransactions = allTransactionsStmt.all(year.toString());
+
+    console.log(`Found ${allTransactions.length} transactions for export year ${year}`);
+
+    // Process monthly data correctly (SAME AS getYearlyBilan)
+    const monthlyData = Array.from({ length: 12 }, (_, i) => ({
+      month: i + 1,
+      income: 0,
+      expenses: 0,
+      profit: 0
+    }));
+
+    // Calculate totals by processing each transaction
+    let totalIncome = 0;
+    let totalExpenses = 0;
+
+    allTransactions.forEach(transaction => {
+      const monthIndex = parseInt(transaction.month) - 1;
+      const amount = parseFloat(transaction.amount) || 0;
+      
+      if (transaction.type === 'income') {
+        monthlyData[monthIndex].income += amount;
+        totalIncome += amount;
+      } else if (transaction.type === 'expense') {
+        monthlyData[monthIndex].expenses += amount;
+        totalExpenses += amount;
       }
     });
+
+    // Calculate profit for each month
+    monthlyData.forEach(month => {
+      month.profit = month.income - month.expenses;
+    });
+
+    const netProfit = totalIncome - totalExpenses;
+    const profitMargin = totalIncome > 0 ? (netProfit / totalIncome) * 100 : 0;
+
+    console.log('Export totals calculated:', {
+      totalIncome,
+      totalExpenses,
+      netProfit,
+      profitMargin,
+      transactionCount: allTransactions.length
+    });
+
+    // Get expense categories (same query as main function)
+    const expenseCategoriesStmt = db.prepare(`
+      SELECT 
+        category,
+        SUM(amount) as total,
+        COUNT(*) as count
+      FROM transactions 
+      WHERE type = 'expense' 
+      AND status = 'completed'
+      AND strftime('%Y', date) = ?
+      GROUP BY category
+      ORDER BY total DESC
+    `);
+    const expenseCategories = expenseCategoriesStmt.all(year.toString());
+
+    // Create Excel workbook
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet(`Financial Report ${year}`);
+
+    // Set column widths
+    worksheet.columns = [
+      { width: 15 }, // A - Month/Category
+      { width: 15 }, // B - Income
+      { width: 15 }, // C - Expenses
+      { width: 15 }, // D - Profit
+      { width: 12 }, // E - Margin %
+    ];
+
+    // Title
+    worksheet.mergeCells('A1:E1');
+    worksheet.getCell('A1').value = `Financial Report - ${year}`;
+    worksheet.getCell('A1').font = { size: 16, bold: true };
+    worksheet.getCell('A1').alignment = { horizontal: 'center' };
+
+    // Summary section
+    worksheet.getCell('A3').value = 'ANNUAL SUMMARY';
+    worksheet.getCell('A3').font = { bold: true, size: 12 };
+    
+    worksheet.getCell('A4').value = 'Total Income:';
+    worksheet.getCell('B4').value = totalIncome;
+    worksheet.getCell('B4').numFmt = '#,##0.000 "TND"';
+    
+    worksheet.getCell('A5').value = 'Total Expenses:';
+    worksheet.getCell('B5').value = totalExpenses;
+    worksheet.getCell('B5').numFmt = '#,##0.000 "TND"';
+    
+    worksheet.getCell('A6').value = 'Net Profit:';
+    worksheet.getCell('B6').value = netProfit;
+    worksheet.getCell('B6').numFmt = '#,##0.000 "TND"';
+    worksheet.getCell('B6').font = { bold: true };
+    
+    worksheet.getCell('A7').value = 'Profit Margin:';
+    worksheet.getCell('B7').value = profitMargin / 100;
+    worksheet.getCell('B7').numFmt = '0.0%';
+
+    // Monthly breakdown header
+    worksheet.getCell('A9').value = 'MONTHLY BREAKDOWN';
+    worksheet.getCell('A9').font = { bold: true, size: 12 };
+
+    // Table headers
+    const headerRow = 10;
+    worksheet.getCell(`A${headerRow}`).value = 'Month';
+    worksheet.getCell(`B${headerRow}`).value = 'Income (TND)';
+    worksheet.getCell(`C${headerRow}`).value = 'Expenses (TND)';
+    worksheet.getCell(`D${headerRow}`).value = 'Profit (TND)';
+    worksheet.getCell(`E${headerRow}`).value = 'Margin %';
+    
+    // Style headers
+    worksheet.getRow(headerRow).font = { bold: true };
+    worksheet.getRow(headerRow).fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFE6E6FA' }
+    };
+
+    // Month names
+    const monthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+
+    // Add monthly data (use corrected monthlyData)
+    monthlyData.forEach((month, index) => {
+      const row = headerRow + 1 + index;
+      const monthProfitMargin = month.income > 0 ? (month.profit / month.income) * 100 : 0;
+      
+      worksheet.getCell(`A${row}`).value = monthNames[month.month - 1];
+      worksheet.getCell(`B${row}`).value = month.income;
+      worksheet.getCell(`B${row}`).numFmt = '#,##0.000';
+      worksheet.getCell(`C${row}`).value = month.expenses;
+      worksheet.getCell(`C${row}`).numFmt = '#,##0.000';
+      worksheet.getCell(`D${row}`).value = month.profit;
+      worksheet.getCell(`D${row}`).numFmt = '#,##0.000';
+      worksheet.getCell(`E${row}`).value = monthProfitMargin / 100;
+      worksheet.getCell(`E${row}`).numFmt = '0.0%';
+      
+      // Color coding for profit
+      if (month.profit >= 0) {
+        worksheet.getCell(`D${row}`).font = { color: { argb: 'FF008000' } };
+      } else {
+        worksheet.getCell(`D${row}`).font = { color: { argb: 'FFFF0000' } };
+      }
+    });
+
+    // Expense categories section
+    if (expenseCategories.length > 0) {
+      const categoryStartRow = headerRow + 15;
+      worksheet.getCell(`A${categoryStartRow}`).value = 'EXPENSE CATEGORIES';
+      worksheet.getCell(`A${categoryStartRow}`).font = { bold: true, size: 12 };
+      
+      worksheet.getCell(`A${categoryStartRow + 1}`).value = 'Category';
+      worksheet.getCell(`B${categoryStartRow + 1}`).value = 'Amount (TND)';
+      worksheet.getCell(`C${categoryStartRow + 1}`).value = 'Percentage';
+      
+      worksheet.getRow(categoryStartRow + 1).font = { bold: true };
+      worksheet.getRow(categoryStartRow + 1).fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFFFEAA7' }
+      };
+
+      expenseCategories.forEach((category, index) => {
+        const row = categoryStartRow + 2 + index;
+        const percentage = totalExpenses > 0 ? (category.total / totalExpenses) * 100 : 0;
+        
+        worksheet.getCell(`A${row}`).value = category.category;
+        worksheet.getCell(`B${row}`).value = category.total;
+        worksheet.getCell(`B${row}`).numFmt = '#,##0.000';
+        worksheet.getCell(`C${row}`).value = percentage / 100;
+        worksheet.getCell(`C${row}`).numFmt = '0.0%';
+      });
+    }
+
+    // Add borders to all used cells
+    const lastRow = headerRow + 15 + expenseCategories.length;
+    for (let row = 1; row <= lastRow; row++) {
+      for (let col = 1; col <= 5; col++) {
+        const cell = worksheet.getCell(row, col);
+        if (cell.value) {
+          cell.border = {
+            top: { style: 'thin' },
+            left: { style: 'thin' },
+            bottom: { style: 'thin' },
+            right: { style: 'thin' }
+          };
+        }
+      }
+    }
+
+    // Set response headers
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename=Financial_Report_${year}.xlsx`);
+
+    // Write to response
+    await workbook.xlsx.write(res);
+    res.end();
+
   } catch (error) {
-    console.error('Error generating yearly financial report:', error);
-    res.status(500).json({ message: 'Server error generating financial report' });
+    console.error('Error exporting yearly bilan:', error);
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Add this debug function:
+const debugAllTransactions = async (req, res) => {
+  try {
+    const db = getDB();
+    
+    // Get ALL transactions without filters
+    const allStmt = db.prepare(`
+      SELECT id, transactionId, type, category, description, amount, date, status, createdAt 
+      FROM transactions 
+      ORDER BY createdAt DESC 
+      LIMIT 50
+    `);
+    const allTransactions = allStmt.all();
+    
+    // Get salary transactions specifically
+    const salaryStmt = db.prepare(`
+      SELECT id, transactionId, type, category, description, amount, date, status, createdAt 
+      FROM transactions 
+      WHERE category = 'Salaries & Benefits' 
+      OR description LIKE '%salary%'
+      OR description LIKE '%Monthly salary%'
+      ORDER BY createdAt DESC
+    `);
+    const salaryTransactions = salaryStmt.all();
+    
+    // Get all categories
+    const categoriesStmt = db.prepare(`
+      SELECT DISTINCT category 
+      FROM transactions 
+      ORDER BY category
+    `);
+    const categories = categoriesStmt.all();
+    
+    res.json({
+      totalTransactions: allTransactions.length,
+      salaryTransactions: salaryTransactions,
+      salaryCount: salaryTransactions.length,
+      allCategories: categories.map(c => c.category),
+      sampleTransactions: allTransactions.slice(0, 10)
+    });
+  } catch (error) {
+    console.error('Debug error:', error);
+    res.status(500).json({ message: error.message });
   }
 };
 
@@ -690,5 +962,8 @@ module.exports = {
   getEmployeeExpenses,
   getFilteredFinancialData,
   getMonthlyReportFiltered,
-  getYearlyFinancialReport
+  getYearlyFinancialReport,
+  getYearlyBilan,
+  getYearlyBilanExport,
+  debugAllTransactions // Add this
 };

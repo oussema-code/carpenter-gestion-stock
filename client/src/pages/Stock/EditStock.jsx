@@ -4,7 +4,7 @@ import DashboardLayout from '../../layouts/DashboardLayout';
 import { stockService } from '../../services/stockService';
 
 const EditStock = () => {
-  const { id } = useParams(); // Get the stock ID from URL
+  const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
   
@@ -13,7 +13,7 @@ const EditStock = () => {
     category: '',
     quantity: '',
     unit: '',
-    price: '',
+    totalPrice: '',
     minQuantity: '',
     description: ''
   });
@@ -22,31 +22,43 @@ const EditStock = () => {
 
   // Wood categories
   const woodCategories = [
-    'Normal',
-    'Frêne (Ash)',
-    'Blinz',
-    'Red Wood',
-    'Chêne (Oak)',
-    'Hêtre (Beech)',
-    'Pin (Pine)',
-    'Sapin (Fir)',
-    'Cedre (Cedar)',
-    'Acajou (Mahogany)',
-    'Teck (Teak)',
-    'Bambou (Bamboo)'
+    'swide',
+    'freine',
+    'chaine',
+    'blinz',
+    'hereko'
   ];
 
   // MDF categories
   const mdfCategories = [
-    'MDF Standard',
-    'MDF Hydrofuge (Water-resistant)',
-    'MDF Ignifuge (Fire-resistant)',
-    'MDF Haute Densité',
-    'MDF Ultra-léger',
-    'MDF Mélaminé',
-    'MDF Laqué',
-    'MDF Brut'
+    'brute',
+    'stratifier',
+    'high glosse',
+    'ultra gloss',
+    'swide',
+    'freine',
+    'chaine',
+    'blinz',
+    'hereko'
   ];
+
+  // Others categories
+  const othersCategories = [
+    'equipement'
+  ];
+
+  // Get unit based on type
+  const getUnitByType = (type) => {
+    switch (type) {
+      case 'wood':
+      case 'others':
+        return 'pieces';
+      case 'mdf':
+        return 'planks';
+      default:
+        return '';
+    }
+  };
 
   useEffect(() => {
     fetchStock();
@@ -62,8 +74,8 @@ const EditStock = () => {
           category: stock.category || '',
           quantity: stock.quantity || '',
           unit: stock.unit || '',
-          price: stock.price || '',
-          minQuantity: stock.minQuantity || stock.minStock || 0,
+          totalPrice: (stock.totalValue || 0).toFixed(2),
+          minQuantity: stock.minQuantity || 0,
           description: stock.description || ''
         });
         setLoading(false);
@@ -75,7 +87,7 @@ const EditStock = () => {
           category: stock.category || '',
           quantity: stock.quantity || '',
           unit: stock.unit || '',
-          price: stock.price || '',
+          totalPrice: ((stock.quantity || 0) * (stock.price || 0)).toFixed(2),
           minQuantity: stock.minQuantity || stock.minStock || 0,
           description: stock.description || ''
         });
@@ -93,6 +105,7 @@ const EditStock = () => {
     if (!name) return '';
     if (name.toLowerCase().startsWith('wood')) return 'wood';
     if (name.toLowerCase().startsWith('mdf')) return 'mdf';
+    if (name.toLowerCase().startsWith('others')) return 'others';
     return '';
   };
 
@@ -100,14 +113,32 @@ const EditStock = () => {
     e.preventDefault();
     setSaving(true);
     try {
+      // Calculate price per unit from total price
+      const quantity = parseFloat(formData.quantity);
+      const totalPrice = parseFloat(formData.totalPrice);
+      const pricePerUnit = totalPrice / quantity;
+      
       // Create the update data
       const updateData = {
-        ...formData,
-        name: `${formData.type} - ${formData.category}` // Regenerate name
+        type: formData.type,
+        category: formData.category,
+        quantity: quantity,
+        unit: formData.unit,
+        totalValue: totalPrice,
+        pricePerUnit: pricePerUnit,
+        minQuantity: parseFloat(formData.minQuantity) || 0,
+        description: formData.description || '',
+        name: `${formData.type} - ${formData.category}`
       };
       
       await stockService.updateStock(id, updateData);
-      alert('Stock item updated successfully!');
+      alert(
+        `Stock item updated successfully!\n\n` +
+        `Item: ${formData.type} - ${formData.category}\n` +
+        `Quantity: ${formData.quantity} ${formData.unit}\n` +
+        `Price per unit: ${pricePerUnit.toFixed(3)} TND\n` +
+        `Total Value: ${totalPrice.toFixed(2)} TND`
+      );
       navigate('/stock');
     } catch (error) {
       console.error('Error updating stock:', error);
@@ -120,12 +151,14 @@ const EditStock = () => {
   const handleChange = (e) => {
     const { name, value } = e.target;
     
-    // Reset category when type changes
+    // Reset category and set unit when type changes
     if (name === 'type') {
+      const unit = getUnitByType(value);
       setFormData({
         ...formData,
         [name]: value,
-        category: '' // Reset category when type changes
+        category: '', // Reset category when type changes
+        unit: unit // Auto-set unit based on type
       });
     } else {
       setFormData({
@@ -148,6 +181,8 @@ const EditStock = () => {
         return woodCategories;
       case 'mdf':
         return mdfCategories;
+      case 'others':
+        return othersCategories;
       default:
         return [];
     }
@@ -199,6 +234,7 @@ const EditStock = () => {
                   <option value="">Select Type</option>
                   <option value="wood">Wood</option>
                   <option value="mdf">MDF</option>
+                  <option value="others">Others</option>
                 </select>
               </div>
 
@@ -244,49 +280,51 @@ const EditStock = () => {
                 />
               </div>
 
-              {/* Unit */}
+              {/* Unit (Auto-set based on type) */}
               <div>
                 <label className="block text-sm font-semibold text-bam-navy-800 mb-2">
                   Unit *
                 </label>
-                <select
+                <input
+                  type="text"
                   name="unit"
                   required
                   value={formData.unit}
-                  onChange={handleChange}
-                  className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-bam-orange-500 focus:ring-4 focus:ring-bam-orange-100 transition-all duration-200 bg-gray-50 focus:bg-white text-bam-navy-900"
-                >
-                  <option value="">Select Unit</option>
-                  <option value="pieces">Pieces</option>
-                  <option value="sheets">Sheets</option>
-                  <option value="boards">Boards</option>
-                  <option value="planks">Planks</option>
-                  <option value="meters">Meters</option>
-                  <option value="m²">Square Meters (m²)</option>
-                  <option value="m³">Cubic Meters (m³)</option>
-                  <option value="kg">Kilograms</option>
-                </select>
+                  readOnly
+                  className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl bg-gray-100 text-bam-navy-900 cursor-not-allowed opacity-75"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  Unit is automatically set based on type: Wood/Others = pieces, MDF = planks
+                </p>
               </div>
 
-              {/* Price per Unit */}
+              {/* Total Price */}
               <div>
                 <label className="block text-sm font-semibold text-bam-navy-800 mb-2">
-                  Price per Unit (TND) *
+                  Total Price (TND) *
                 </label>
                 <input
                   type="number"
                   step="0.01"
-                  name="price"
+                  name="totalPrice"
                   required
                   min="0"
-                  value={formData.price}
+                  value={formData.totalPrice}
                   onChange={handleChange}
                   placeholder="0.00"
                   className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-bam-orange-500 focus:ring-4 focus:ring-bam-orange-100 transition-all duration-200 bg-gray-50 focus:bg-white text-bam-navy-900"
                 />
+                <p className="text-xs text-gray-500 mt-1">
+                  Enter the total value for all {formData.quantity || 'X'} {formData.unit || 'units'}
+                  {formData.quantity && formData.totalPrice && (
+                    <span className="block text-bam-orange-600 font-medium mt-1">
+                      Price per unit: {(parseFloat(formData.totalPrice) / parseFloat(formData.quantity)).toFixed(3)} TND
+                    </span>
+                  )}
+                </p>
               </div>
 
-              {/* Minimum Quantity (Optional for editing) */}
+              {/* Minimum Stock Level */}
               <div>
                 <label className="block text-sm font-semibold text-bam-navy-800 mb-2">
                   Minimum Stock Level
@@ -325,9 +363,16 @@ const EditStock = () => {
             {formData.type && formData.category && (
               <div className="bg-bam-navy-50 rounded-xl p-4 border border-bam-navy-200">
                 <h4 className="text-sm font-semibold text-bam-navy-800 mb-2">Preview:</h4>
-                <p className="text-sm text-bam-navy-700">
-                  <strong>Item Name:</strong> {formData.type} - {formData.category}
-                </p>
+                <div className="space-y-1 text-sm text-bam-navy-700">
+                  <p><strong>Item Name:</strong> {formData.type} - {formData.category}</p>
+                  {formData.quantity && formData.totalPrice && (
+                    <>
+                      <p><strong>Quantity:</strong> {formData.quantity} {formData.unit}</p>
+                      <p><strong>Total Value:</strong> {parseFloat(formData.totalPrice).toFixed(2)} TND</p>
+                      <p><strong>Price per unit:</strong> {(parseFloat(formData.totalPrice) / parseFloat(formData.quantity)).toFixed(3)} TND</p>
+                    </>
+                  )}
+                </div>
               </div>
             )}
 
@@ -361,15 +406,21 @@ const EditStock = () => {
         {/* Information Panel */}
         <div className="bg-bam-orange-50 rounded-xl p-6 border border-bam-orange-200">
           <h3 className="text-lg font-semibold text-bam-orange-800 mb-3">Information</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-bam-orange-700">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm text-bam-orange-700">
             <div>
-              <strong>Wood Types:</strong> Traditional carpentry wood materials including various species for different applications.
+              <strong>Wood Types:</strong> Traditional carpentry wood materials (swide, freine, chaine, blinz, hereko).
+              <br /><strong>Unit:</strong> pieces
             </div>
             <div>
-              <strong>MDF Types:</strong> Medium-density fiberboard in various specifications for modern carpentry needs.
+              <strong>MDF Types:</strong> Medium-density fiberboard in various finishes (brute, stratifier, high glosse, ultra gloss, swide, freine, chaine, blinz, hereko).
+              <br /><strong>Unit:</strong> planks
             </div>
-            <div className="md:col-span-2 mt-2 pt-2 border-t border-bam-orange-300">
-              <strong>Note:</strong> The item name will be automatically updated as "Type - Category" when you save changes.
+            <div>
+              <strong>Others:</strong> Equipment and other materials for carpentry work.
+              <br /><strong>Unit:</strong> pieces
+            </div>
+            <div className="md:col-span-3 mt-2 pt-2 border-t border-bam-orange-300">
+              <strong>Edit Logic:</strong> Enter the total value, and we'll automatically calculate the price per unit for inventory tracking. Units are automatically assigned based on material type.
             </div>
           </div>
         </div>

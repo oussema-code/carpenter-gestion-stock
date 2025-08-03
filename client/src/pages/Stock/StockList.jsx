@@ -19,6 +19,7 @@ const StockList = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all'); // ADD THIS LINE
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -41,13 +42,13 @@ const StockList = () => {
 
   // Update the handleEdit function to properly navigate with the stock ID
   const handleEdit = (stock) => {
-    navigate(`/stock/edit/${stock._id}`, { state: { stock } }); // Pass the stock data as well
+    navigate(`/stock/edit/${stock.id}`, { state: { stock } }); // Use stock.id instead of stock._id
   };
 
   const handleDelete = async (stock) => {
     if (window.confirm('Are you sure you want to delete this item?')) {
       try {
-        await stockService.deleteStock(stock._id);
+        await stockService.deleteStock(stock.id); // Use stock.id instead of stock._id
         fetchStocks();
         alert('Stock item deleted successfully!');
       } catch (error) {
@@ -56,6 +57,7 @@ const StockList = () => {
       }
     }
   };
+
   const getStockStatus = (stock) => {
     if (stock.quantity <= 0) return { status: 'Out of Stock', color: 'bg-red-100 text-red-800' };
     if (stock.quantity <= stock.minStock) return { status: 'Low Stock', color: 'bg-yellow-100 text-yellow-800' };
@@ -69,16 +71,20 @@ const StockList = () => {
     
     const matchesCategory = categoryFilter === 'all' || stock.category === categoryFilter;
     
+    // Add type filter logic
+    const matchesType = typeFilter === 'all' || stock.type === typeFilter;
+    
     const stockStatus = getStockStatus(stock).status;
     const matchesStatus = statusFilter === 'all' || 
                          (statusFilter === 'low' && stockStatus === 'Low Stock') ||
                          (statusFilter === 'out' && stockStatus === 'Out of Stock') ||
                          (statusFilter === 'in' && stockStatus === 'In Stock');
     
-    return matchesSearch && matchesCategory && matchesStatus;
+    return matchesSearch && matchesCategory && matchesType && matchesStatus;
   });
 
   const categories = [...new Set(stocks.map(stock => stock.category).filter(Boolean))];
+  const types = [...new Set(stocks.map(stock => stock.type).filter(Boolean))]; // ADD THIS LINE
   const lowStockCount = stocks.filter(stock => stock.quantity <= stock.minStock).length;
   const outOfStockCount = stocks.filter(stock => stock.quantity <= 0).length;
 
@@ -105,7 +111,7 @@ const StockList = () => {
       }
 
       try {
-        await onReduce(stock._id, parseFloat(quantity), reason);
+        await onReduce(stock.id, parseFloat(quantity), reason); // Use stock.id instead of stock._id
         setShowModal(false);
         setQuantity('');
         setReason('');
@@ -180,7 +186,7 @@ const StockList = () => {
   // Add this function to your StockList component
   const handleReduceStock = async (stockId, quantity, reason) => {
     try {
-      const stock = stocks.find(s => s._id === stockId);
+      const stock = stocks.find(s => s.id === stockId); // Use id instead of _id
       const usageCost = quantity * (stock?.price || 0);
       
       await stockService.reduceStock(stockId, { quantity, reason });
@@ -285,6 +291,20 @@ const StockList = () => {
               </div>
             </div>
 
+            {/* Type Filter - ADD THIS SECTION */}
+            <div className="w-full lg:w-48">
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-bam-orange-200 focus:border-bam-orange-500"
+              >
+                <option value="all">All Types</option>
+                {types.map(type => (
+                  <option key={type} value={type}>{type}</option>
+                ))}
+              </select>
+            </div>
+
             {/* Category Filter */}
             <div className="w-full lg:w-48">
               <select
@@ -322,7 +342,10 @@ const StockList = () => {
               <thead className="bg-gray-50">
                 <tr>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Product
+                    Item
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Type
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Category
@@ -331,7 +354,7 @@ const StockList = () => {
                     Quantity
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Price
+                    Total Value
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Status
@@ -344,40 +367,48 @@ const StockList = () => {
               <tbody className="bg-white divide-y divide-gray-200">
                 {filteredStocks.length === 0 ? (
                   <tr>
-                    <td colSpan="6" className="px-6 py-16 text-center">
+                    <td colSpan="7" className="px-6 py-12 text-center">
                       <div className="flex flex-col items-center">
-                        <CubeIcon className="w-16 h-16 text-gray-300 mb-4" />
-                        <h3 className="text-lg font-medium text-gray-900 mb-2">No stock items found</h3>
-                        <p className="text-gray-500">
-                          {searchTerm || typeFilter !== 'all' || statusFilter !== 'all' 
-                            ? 'Try adjusting your search or filters' 
-                            : 'Start by adding your first stock item'}
-                        </p>
+                        <CubeIcon className="w-12 h-12 text-gray-400 mb-4" />
+                        <p className="text-gray-500 text-lg font-medium">No stock items found</p>
+                        <p className="text-gray-400 mt-1">Try adjusting your search or filters</p>
                       </div>
                     </td>
                   </tr>
                 ) : (
                   filteredStocks.map((stock) => {
                     const status = getStockStatus(stock);
+                    
                     return (
-                      <tr key={stock._id} className="hover:bg-gray-50 transition-colors">
-                        <td className="px-6 py-4">
-                          <div>
-                            <div className="text-sm font-semibold text-gray-900">
-                              {stock.name}
+                      <tr key={stock.id} className="hover:bg-gray-50 transition-colors">
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="flex items-center">
+                            <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
+                              stock.type === 'wood' ? 'bg-amber-100' : 'bg-blue-100'
+                            }`}>
+                              {stock.type === 'wood' ? (
+                                <CubeIcon className="w-5 h-5 text-amber-600" />
+                              ) : (
+                                <CubeIcon className="w-5 h-5 text-blue-600" />
+                              )}
                             </div>
-                            <div className="text-sm text-gray-500 mt-1">
-                              Type: {stock.type}
+                            <div className="ml-4">
+                              <div className="text-sm font-medium text-gray-900">{stock.name}</div>
+                              <div className="text-sm text-gray-500">ID: {stock.id}</div>
                             </div>
-                            {stock.description && (
-                              <div className="text-xs text-gray-400 mt-1 max-w-xs truncate">
-                                {stock.description}
-                              </div>
-                            )}
                           </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                          <span className="inline-flex px-2 py-1 text-xs font-semibold rounded-full bg-blue-100 text-blue-800">
+                          <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
+                            stock.type === 'wood' 
+                              ? 'bg-amber-100 text-amber-800' 
+                              : 'bg-blue-100 text-blue-800'
+                          }`}>
+                            {stock.type === 'wood' ? 'Wood' : 'MDF'}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                          <span className="inline-flex px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-800">
                             {stock.category}
                           </span>
                         </td>
@@ -387,17 +418,20 @@ const StockList = () => {
                               {stock.quantity} {stock.unit}
                             </div>
                             <div className="text-xs text-gray-500">
-                              Min: {stock.minQuantity || stock.minStock || 0} {stock.unit}
+                              Min: {stock.minQuantity || 0} {stock.unit}
                             </div>
                           </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                           <div className="font-semibold text-bam-navy-900">
-                            {stock.price?.toFixed(2) || '0.00'} TND {/* Updated: Removed $ and added TND */}
-                          </div>
-                          {stock.purchasePrice && stock.purchasePrice !== stock.price && (
+                            {(stock.totalValue || 0).toFixed(2)} TND
                             <div className="text-xs text-gray-500">
-                              Purchase: {stock.purchasePrice.toFixed(2)} TND {/* Updated: Added TND */}
+                              Total Value
+                            </div>
+                          </div>
+                          {stock.pricePerUnit && (
+                            <div className="text-xs text-gray-500">
+                              Per unit: {stock.pricePerUnit.toFixed(3)} TND
                             </div>
                           )}
                         </td>
@@ -419,7 +453,7 @@ const StockList = () => {
                             <button
                               onClick={() => handleDelete(stock)}
                               className="text-red-600 hover:text-red-900 p-1 rounded-full hover:bg-red-50 transition-colors"
-                              title="Archive"
+                              title="Delete"
                             >
                               <TrashIcon className="w-4 h-4" />
                             </button>

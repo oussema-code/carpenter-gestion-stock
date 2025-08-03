@@ -1,6 +1,12 @@
 const Client = require('../models/Client');
 const Transaction = require('../models/Transaction');
-const { generateTransactionId } = require('../utils/helpers');
+
+// Helper function to generate transaction ID
+const generateTransactionId = () => {
+  const timestamp = Date.now().toString(36);
+  const randomStr = Math.random().toString(36).substring(2, 8);
+  return `TXN-${timestamp}-${randomStr}`.toUpperCase();
+};
 
 // @desc    Get all clients
 // @route   GET /api/clients
@@ -9,24 +15,14 @@ const getClients = async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
-    const startIndex = (page - 1) * limit;
+    const { type, search, status = 'active' } = req.query;
 
-    const query = { status: { $ne: 'inactive' } };
-    
-    if (req.query.type) {
-      query.type = req.query.type;
-    }
+    const options = { page, limit, status };
+    if (type) options.type = type;
+    if (search) options.search = search;
 
-    if (req.query.search) {
-      query.$text = { $search: req.query.search };
-    }
-
-    const total = await Client.countDocuments(query);
-    const clients = await Client.find(query)
-      .populate('createdBy', 'name email')
-      .skip(startIndex)
-      .limit(limit)
-      .sort({ createdAt: -1 });
+    const clients = await Client.findAll(options);
+    const total = await Client.count(options);
 
     res.json({
       clients,
@@ -35,6 +31,7 @@ const getClients = async (req, res) => {
       totalItems: total
     });
   } catch (error) {
+    console.error('Error in getClients:', error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -44,8 +41,7 @@ const getClients = async (req, res) => {
 // @access  Private
 const getClient = async (req, res) => {
   try {
-    const client = await Client.findById(req.params.id)
-      .populate('createdBy', 'name email');
+    const client = await Client.findById(req.params.id);
 
     if (!client) {
       return res.status(404).json({ message: 'Client not found' });
@@ -53,6 +49,7 @@ const getClient = async (req, res) => {
 
     res.json(client);
   } catch (error) {
+    console.error('Error in getClient:', error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -62,17 +59,36 @@ const getClient = async (req, res) => {
 // @access  Private
 const createClient = async (req, res) => {
   try {
+    console.log('Received client data:', req.body);
+
+    // Extract data from nested structure or flat structure
     const clientData = {
-      ...req.body,
-      createdBy: req.user._id
+      clientId: req.body.clientId,
+      type: req.body.type || 'individual',
+      // Handle both nested (personalInfo) and flat structure
+      firstName: req.body.personalInfo?.firstName || req.body.firstName,
+      lastName: req.body.personalInfo?.lastName || req.body.lastName,
+      phone: req.body.contactInfo?.phone || req.body.phone,
+      city: req.body.address?.city || req.body.city,
+      // FIX: Use the currentBalance from request body, don't override it
+      currentBalance: req.body.currentBalance || 0, // This should preserve the negative value
+      notes: req.body.notes || '',
+      createdBy: req.user.id
     };
 
-    const client = await Client.create(clientData);
-    const populatedClient = await Client.findById(client._id)
-      .populate('createdBy', 'name email');
+    console.log('Processed client data:', clientData);
 
-    res.status(201).json(populatedClient);
+    // Validate required fields
+    if (!clientData.firstName || !clientData.lastName || !clientData.phone || !clientData.city) {
+      return res.status(400).json({ 
+        message: 'Missing required fields: firstName, lastName, phone, and city are required' 
+      });
+    }
+
+    const client = await Client.create(clientData);
+    res.status(201).json(client);
   } catch (error) {
+    console.error('Error creating client:', error);
     res.status(400).json({ message: error.message });
   }
 };
@@ -88,14 +104,37 @@ const updateClient = async (req, res) => {
       return res.status(404).json({ message: 'Client not found' });
     }
 
-    const updatedClient = await Client.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      { new: true, runValidators: true }
-    ).populate('createdBy', 'name email');
+    console.log('Updating client with data:', req.body); // Debug log
 
+    // Extract data from nested structure or flat structure
+    const updateData = {
+      type: req.body.type,
+      // Handle both nested (personalInfo) and flat structure
+      firstName: req.body.personalInfo?.firstName || req.body.firstName,
+      lastName: req.body.personalInfo?.lastName || req.body.lastName,
+      phone: req.body.contactInfo?.phone || req.body.phone,
+      city: req.body.address?.city || req.body.city,
+      currentBalance: req.body.currentBalance, // FIXED: Include currentBalance in updates
+      notes: req.body.notes
+    };
+
+    console.log('Processed update data:', updateData); // Debug log
+
+    // Remove undefined values
+    Object.keys(updateData).forEach(key => {
+      if (updateData[key] === undefined) {
+        delete updateData[key];
+      }
+    });
+
+    console.log('Final update data after cleanup:', updateData); // Debug log
+
+    const updatedClient = await Client.update(req.params.id, updateData);
+    console.log('Updated client result:', updatedClient); // Debug log
+    
     res.json(updatedClient);
   } catch (error) {
+    console.error('Error updating client:', error);
     res.status(400).json({ message: error.message });
   }
 };
@@ -116,73 +155,49 @@ const recordClientPayment = async (req, res) => {
       return res.status(404).json({ message: 'Client not found' });
     }
 
-    // Check if client has enough debt to pay
-    const currentBalance = client.financialInfo?.currentBalance || 0;
-    const amountOwed = currentBalance < 0 ? Math.abs(currentBalance) : 0;
-    
-    if (amount > amountOwed) {
-      return res.status(400).json({ 
-        message: `Payment amount (${amount} MAD) exceeds debt (${amountOwed} MAD)` 
-      });
-    }
-
-    // Get client display name
-    const clientDisplayName = client.type === 'individual' 
-      ? `${client.personalInfo?.firstName || ''} ${client.personalInfo?.lastName || ''}`.trim()
-      : client.companyInfo?.name || 'Company';
-
-    // 1. Create financial transaction record first
+    // Create financial transaction record
     const transactionData = {
       transactionId: generateTransactionId(),
       type: 'income',
       category: 'Services',
-      description: `Payment received from ${clientDisplayName} (Client ID: ${client.clientId})`,
+      description: `Payment received from ${client.firstName} ${client.lastName} (Client ID: ${client.clientId})`,
       amount: parseFloat(amount),
-      currency: 'TND', // Changed from 'MAD' to 'TND'
-      date: new Date(),
+      currency: 'TND',
+      date: new Date().toISOString().split('T')[0],
       paymentMethod,
-      client: client._id,
+      clientId: client.id,
       status: 'completed',
-      createdBy: req.user._id,
-      notes: notes || `Client payment - Reduced debt from ${amountOwed.toFixed(2)} TND to ${(amountOwed - amount).toFixed(2)} TND` // Changed MAD to TND
+      createdBy: req.user.id,
+      notes: notes || 'Client payment'
     };
 
     const transaction = await Transaction.create(transactionData);
 
-    // 2. Update client balance and payment history
-    const newBalance = currentBalance + parseFloat(amount); // Add payment (reduce debt)
-    
-    const updatedClient = await Client.findByIdAndUpdate(
-      req.params.id,
-      {
-        'financialInfo.currentBalance': newBalance,
-        $push: {
-          'financialInfo.paymentHistory': {
-            date: new Date(),
-            amount: parseFloat(amount),
-            method: paymentMethod,
-            transactionId: transaction._id,
-            notes: notes || 'Payment recorded',
-            recordedBy: req.user._id
-          }
-        }
-      },
-      { new: true, runValidators: true }
-    ).populate('createdBy', 'name email');
-
-    const remainingDebt = Math.abs(updatedClient.financialInfo.currentBalance);
-    
-    res.json({
-      message: 'Payment recorded successfully',
-      client: updatedClient,
-      transaction: transaction,
-      paymentDetails: {
-        amountPaid: parseFloat(amount),
-        remainingDebt: remainingDebt > 0 ? remainingDebt : 0,
-        fullyPaid: remainingDebt <= 0
-      }
+    // Record payment in client record
+    const paymentId = await Client.recordPayment(req.params.id, {
+      amount: parseFloat(amount),
+      method: paymentMethod,
+      transactionId: transaction.id,
+      notes,
+      recordedBy: req.user.id
     });
 
+    // Check if debt is fully paid
+    const updatedClient = await Client.findById(req.params.id);
+    const remainingBalance = Math.abs(updatedClient.currentBalance || 0);
+    const fullyPaid = remainingBalance <= 0.01; // Consider fully paid if less than 1 cent
+
+    res.json({
+      message: 'Payment recorded successfully',
+      paymentId,
+      transactionId: transaction.id,
+      paymentDetails: {
+        amount: parseFloat(amount),
+        method: paymentMethod,
+        remainingBalance,
+        fullyPaid
+      }
+    });
   } catch (error) {
     console.error('Error recording payment:', error);
     res.status(500).json({ message: error.message });
@@ -199,32 +214,19 @@ const getClientPaymentHistory = async (req, res) => {
       return res.status(404).json({ message: 'Client not found' });
     }
 
-    // Get transactions related to this client
-    const transactions = await Transaction.find({
-      client: req.params.id,
-      type: 'income',
-      status: 'completed'
-    })
-    .populate('createdBy', 'name email')
-    .sort({ date: -1 });
-
-    // Get payment history from client record
-    const paymentHistory = client.financialInfo?.paymentHistory || [];
+    const paymentHistory = await Client.getPaymentHistory(req.params.id);
 
     res.json({
       client: {
-        id: client._id,
-        name: client.type === 'individual' 
-          ? `${client.personalInfo?.firstName || ''} ${client.personalInfo?.lastName || ''}`.trim()
-          : client.companyInfo?.name || 'Company',
+        id: client.id,
+        name: `${client.firstName} ${client.lastName}`,
         clientId: client.clientId
       },
-      currentBalance: client.financialInfo?.currentBalance || 0,
-      totalPaid: transactions.reduce((sum, t) => sum + t.amount, 0),
-      paymentHistory: paymentHistory.sort((a, b) => new Date(b.date) - new Date(a.date)),
-      transactions
+      currentBalance: client.currentBalance || 0,
+      paymentHistory
     });
   } catch (error) {
+    console.error('Error fetching payment history:', error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -240,12 +242,10 @@ const deleteClient = async (req, res) => {
       return res.status(404).json({ message: 'Client not found' });
     }
 
-    // Soft delete - change status to inactive
-    client.status = 'inactive';
-    await client.save();
-
+    await Client.delete(req.params.id);
     res.json({ message: 'Client deactivated successfully' });
   } catch (error) {
+    console.error('Error deleting client:', error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -255,14 +255,13 @@ const deleteClient = async (req, res) => {
 // @access  Private
 const getClientsByType = async (req, res) => {
   try {
-    const clients = await Client.find({ 
+    const clients = await Client.findAll({ 
       type: req.params.type,
       status: 'active'
-    }).populate('createdBy', 'name email')
-      .sort({ createdAt: -1 });
-
+    });
     res.json(clients);
   } catch (error) {
+    console.error('Error getting clients by type:', error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -280,14 +279,10 @@ const updateClientStatus = async (req, res) => {
       return res.status(404).json({ message: 'Client not found' });
     }
 
-    client.status = status;
-    await client.save();
-
-    const updatedClient = await Client.findById(client._id)
-      .populate('createdBy', 'name email');
-
+    const updatedClient = await Client.updateStatus(req.params.id, status);
     res.json({ message: `Client status updated to ${status}`, client: updatedClient });
   } catch (error) {
+    console.error('Error updating client status:', error);
     res.status(400).json({ message: error.message });
   }
 };

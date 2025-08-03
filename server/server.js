@@ -1,17 +1,18 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
-const connectDB = require('./config/database');
+const { connectDB, closeDB } = require('./config/database');
+const { startSalaryScheduler } = require('./schedulers/salaryScheduler');
 
 // Import routes
 const authRoutes = require('./routes/auth');
 const stockRoutes = require('./routes/stock');
 const employeeRoutes = require('./routes/employees');
 const clientRoutes = require('./routes/clients');
-const financeRoutes = require('./routes/financeRoutes'); // Not './routes/finance'
+const financeRoutes = require('./routes/financeRoutes');
 const statisticsRoutes = require('./routes/statistics');
-const devisRoutes = require('./routes/devisRoutes'); // New import
-const factureRoutes = require('./routes/factureRoutes'); // New import
+const devisRoutes = require('./routes/devisRoutes');
+const factureRoutes = require('./routes/factureRoutes');
 
 // Load environment variables
 dotenv.config();
@@ -20,7 +21,17 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 // Connect to database
-connectDB();
+try {
+  connectDB();
+  console.log('✅ Database connected successfully');
+  
+  // Start the automated salary scheduler
+  startSalaryScheduler();
+  
+} catch (err) {
+  console.error('❌ Database connection failed:', err);
+  process.exit(1);
+}
 
 // Middleware
 app.use(cors());
@@ -32,10 +43,10 @@ app.use('/api/auth', authRoutes);
 app.use('/api/stock', stockRoutes);
 app.use('/api/employees', employeeRoutes);
 app.use('/api/clients', clientRoutes);
-app.use('/api/finance', financeRoutes); // Registered correctly
+app.use('/api/finance', financeRoutes);
 app.use('/api/statistics', statisticsRoutes);
-app.use('/api/devis', devisRoutes); // New route
-app.use('/api/factures', factureRoutes); // New route
+app.use('/api/devis', devisRoutes);
+app.use('/api/factures', factureRoutes);
 
 // Health check route
 app.get('/api/health', (req, res) => {
@@ -51,6 +62,13 @@ app.use((err, req, res, next) => {
 // 404 handler
 app.use((req, res) => {
   res.status(404).json({ message: 'Route not found' });
+});
+
+// Graceful shutdown
+process.on('SIGINT', () => {
+  console.log('Shutting down gracefully...');
+  closeDB();
+  process.exit(0);
 });
 
 app.listen(PORT, () => {

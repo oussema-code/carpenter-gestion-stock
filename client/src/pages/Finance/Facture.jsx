@@ -56,7 +56,7 @@ const Facture = () => {
   const handleDelete = async (facture) => {
     if (window.confirm('Are you sure you want to delete this facture?')) {
       try {
-        await factureService.deleteFacture(facture._id);
+        await factureService.deleteFacture(facture.id);
         fetchFactures();
         alert('Facture deleted successfully!');
       } catch (error) {
@@ -79,7 +79,7 @@ const Facture = () => {
 
   const handleExport = async (facture) => {
     try {
-      await factureService.exportFactureToExcel(facture._id);
+      await factureService.exportFactureToExcel(facture.id);
       alert('Facture exported successfully!');
     } catch (error) {
       console.error('Error exporting facture:', error);
@@ -121,7 +121,7 @@ const Facture = () => {
   const pendingFactures = facturesList.filter(f => f.status === 'pending').length;
   const paidFactures = facturesList.filter(f => f.status === 'paid').length;
   const overdueFactures = facturesList.filter(f => f.status === 'overdue').length;
-  const totalValue = facturesList.reduce((sum, facture) => sum + (facture.totals?.totalTTC || 0), 0);
+const totalValue = facturesList.reduce((sum, facture) => sum + (facture.totalTTC || 0), 0);
 
   // Error state rendering
   if (error) {
@@ -275,7 +275,7 @@ const Facture = () => {
                   </tr>
                 ) : (
                   facturesList.map((facture) => (
-                    <tr key={facture._id} className="hover:bg-gray-50 transition-colors">
+                    <tr key={facture.id} className="hover:bg-gray-50 transition-colors">
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="text-sm font-semibold text-bam-navy-900">
                           {facture.factureId}
@@ -284,21 +284,22 @@ const Facture = () => {
                       <td className="px-6 py-4">
                         <div>
                           <div className="text-sm font-medium text-gray-900">
-                            {facture.clientInfo?.name}
+                            {facture.clientInfo?.name || facture.client_name || 'N/A'}
                           </div>
                           <div className="text-sm text-gray-500">
-                            {facture.clientInfo?.phone}
+                            {facture.clientInfo?.address || facture.client_address || 'N/A'}
                           </div>
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                        {new Date(facture.dateCreated).toLocaleDateString('en-GB')}
+                        {facture.createdAt ? new Date(facture.createdAt).toLocaleDateString('en-GB') :
+                         facture.dateCreated ? new Date(facture.dateCreated).toLocaleDateString('en-GB') : 'N/A'}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                        {new Date(facture.dueDate).toLocaleDateString('en-GB')}
+                        {facture.dueDate ? new Date(facture.dueDate).toLocaleDateString('en-GB') : 'N/A'}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                        {formatTND(facture.totals?.totalTTC)}
+                        {formatTND(facture.totalTTC || 0)}  {/* Changed from facture.totals?.totalTTC */}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm">
                         <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusColor(facture.status)}`}>
@@ -353,12 +354,11 @@ const Facture = () => {
 // Facture Form Component (Same as Devis but for Factures)
 const FactureForm = ({ facture, onClose, onSave }) => {
   const [formData, setFormData] = useState({
-    factureId: '', // Manual facture number entry
+    factureId: '',
     clientInfo: {
       name: '',
-      address: '',
-      phone: '',
-      email: ''
+      address: ''
+      // REMOVED: phone: '', email: ''
     },
     dueDate: '',
     paymentTerms: 'Net 30 days',
@@ -376,11 +376,10 @@ const FactureForm = ({ facture, onClose, onSave }) => {
     if (facture) {
       setFormData({
         factureId: facture.factureId || '',
-        clientInfo: facture.clientInfo || {
-          name: '',
-          address: '',
-          phone: '',
-          email: ''
+        clientInfo: {
+          name: facture.clientInfo?.name || facture.client_name || '',
+          address: facture.clientInfo?.address || facture.client_address || ''
+          // REMOVED: phone and email
         },
         dueDate: facture.dueDate ? new Date(facture.dueDate).toISOString().split('T')[0] : '',
         paymentTerms: facture.paymentTerms || 'Net 30 days',
@@ -407,11 +406,61 @@ const FactureForm = ({ facture, onClose, onSave }) => {
         return;
       }
 
+      // Validate client information
+      if (!formData.clientInfo.name || !formData.clientInfo.name.trim()) {
+        alert('Please enter client name');
+        setLoading(false);
+        return;
+      }
+
+      if (!formData.clientInfo.address || !formData.clientInfo.address.trim()) {
+        alert('Please enter client address');
+        setLoading(false);
+        return;
+      }
+
+      // Transform nested clientInfo to flat structure for backend (SAME AS DEVIS)
+      const factureData = {
+        factureId: formData.factureId.trim(),
+        // Flatten client info to match backend expectations
+        client_name: formData.clientInfo.name.trim(),
+        client_address: formData.clientInfo.address.trim(),
+        // REMOVED: client_phone and client_email
+        dueDate: formData.dueDate,
+        paymentTerms: formData.paymentTerms || 'Net 30 days',
+        items: formData.items.map(item => ({
+          designation: item.designation,
+          quantity: parseFloat(item.quantity) || 1,
+          unitPriceHT: parseFloat(item.unitPriceHT) || 0,
+          tvaRate: parseFloat(item.tvaRate) || 19,
+          totalHT: (parseFloat(item.quantity) || 1) * (parseFloat(item.unitPriceHT) || 0),
+          totalTVA: (parseFloat(item.quantity) || 1) * (parseFloat(item.unitPriceHT) || 0) * (parseFloat(item.tvaRate) || 19) / 100,
+          totalTTC: (parseFloat(item.quantity) || 1) * (parseFloat(item.unitPriceHT) || 0) * (1 + (parseFloat(item.tvaRate) || 19) / 100)
+        })),
+        notes: formData.notes || ''
+      };
+
+      // Calculate totals
+      const totalHT = factureData.items.reduce((sum, item) => sum + item.totalHT, 0);
+      const totalTVA = factureData.items.reduce((sum, item) => sum + item.totalTVA, 0);
+      const fodec = totalHT * 0.01; // 1% FODEC
+      const netPayableHT = totalHT + fodec;
+      const droitTimbre = 1.0; // Fixed droit de timbre
+      const finalTotalTTC = netPayableHT + totalTVA + droitTimbre;
+
+      factureData.totalHT = totalHT;
+      factureData.totalTVA = totalTVA;
+      factureData.totalTTC = finalTotalTTC;
+      factureData.droitTimbre = droitTimbre;
+      factureData.fodec = fodec;
+
+      console.log('Sending facture data:', factureData); // Debug log
+
       if (facture) {
-        await factureService.updateFacture(facture._id, formData);
+        await factureService.updateFacture(facture.id, factureData);
         alert('Facture updated successfully!');
       } else {
-        await factureService.createFacture(formData);
+        await factureService.createFacture(factureData);
         alert('Facture created successfully!');
       }
       onSave();
@@ -597,41 +646,6 @@ const FactureForm = ({ facture, onClose, onSave }) => {
                   className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-green-200 focus:border-green-500"
                   placeholder="Enter client address"
                 />
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Phone *
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={formData.clientInfo.phone}
-                    onChange={(e) => setFormData({
-                      ...formData,
-                      clientInfo: { ...formData.clientInfo, phone: e.target.value }
-                    })}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-green-200 focus:border-green-500"
-                    placeholder="Enter phone number"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Email
-                  </label>
-                  <input
-                    type="email"
-                    value={formData.clientInfo.email}
-                    onChange={(e) => setFormData({
-                      ...formData,
-                      clientInfo: { ...formData.clientInfo, email: e.target.value }
-                    })}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-green-200 focus:border-green-500"
-                    placeholder="Enter email (optional)"
-                  />
-                </div>
               </div>
             </div>
           </div>

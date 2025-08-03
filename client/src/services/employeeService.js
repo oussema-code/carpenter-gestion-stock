@@ -80,5 +80,35 @@ export const employeeService = {
     } catch (error) {
       throw error.response?.data || { message: 'Failed to update employee status' };
     }
+  },
+
+  // Trigger salary processing
+  triggerSalaryProcessing: async () => {
+    try {
+      const response = await api.post('/employees/trigger-salary-processing');
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to trigger salary processing' };
+    }
+  },
+
+  // Give advance to employee
+  giveAdvance: async (id, advanceData) => {
+    try {
+      const response = await api.patch(`/employees/${id}/advance`, advanceData);
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to give advance' };
+    }
+  },
+
+  // Get employee advance history
+  getAdvanceHistory: async (id) => {
+    try {
+      const response = await api.get(`/employees/${id}/advances`);
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to fetch advance history' };
+    }
   }
 };

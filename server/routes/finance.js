@@ -1,4 +1,8 @@
 const express = require('express');
+const router = express.Router();
+// FIX: Change from authMiddleware to auth
+const { protect, managerOrAdmin } = require('../middleware/auth');
+
 const {
   getTransactions,
   getTransaction,
@@ -8,21 +12,24 @@ const {
   getTransactionsByType,
   getTransactionsByCategory,
   getTransactionsByDateRange,
+  getFinancialSummary,
   getMonthlyReport,
-  getFinancialSummary
+  getEmployeeExpenses,
+  getFilteredFinancialData,
+  getMonthlyReportFiltered,
+  getYearlyFinancialReport,
+  getYearlyBilan, // Make sure this is imported
+  debugAllTransactions // Import the debug function
 } = require('../controllers/financeController');
-const { protect, managerOrAdmin } = require('../middleware/auth');
 
-const router = express.Router();
-
-// Main transaction routes
+// Basic transaction routes
 router.route('/')
   .get(protect, getTransactions)
-  .post(protect, createTransaction);
+  .post(protect, managerOrAdmin, createTransaction);
 
 router.route('/:id')
   .get(protect, getTransaction)
-  .put(protect, updateTransaction)
+  .put(protect, managerOrAdmin, updateTransaction)
   .delete(protect, managerOrAdmin, deleteTransaction);
 
 // Filter routes
@@ -35,11 +42,31 @@ router.route('/category/:category')
 router.route('/date-range')
   .get(protect, getTransactionsByDateRange);
 
-// Report routes
+// Reporting routes
 router.route('/reports/monthly')
-  .get(protect, getMonthlyReport);
+  .get(protect, managerOrAdmin, getMonthlyReport);
 
+router.route('/reports/yearly')
+  .get(protect, managerOrAdmin, getYearlyFinancialReport);
+
+// ADD THIS ROUTE - This is the missing BilanYear route
+router.route('/reports/bilan')
+  .get(protect, managerOrAdmin, getYearlyBilan);
+
+router.route('/reports/monthly-filtered')
+  .get(protect, managerOrAdmin, getMonthlyReportFiltered);
+
+// Other routes
 router.route('/summary')
   .get(protect, managerOrAdmin, getFinancialSummary);
+
+router.route('/employee-expenses')
+  .get(protect, managerOrAdmin, getEmployeeExpenses);
+
+router.route('/filtered')
+  .get(protect, getFilteredFinancialData);
+
+// Add this route
+router.get('/debug-all', protect, debugAllTransactions);
 
 module.exports = router;

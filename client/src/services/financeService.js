@@ -1,7 +1,7 @@
 import api from './api';
 
 // Finance management service
-export const financeService = {
+const financeService = {
   // Get all transactions - UPDATED METHOD
   getTransactions: async (params = {}) => {
     try {
@@ -107,27 +107,36 @@ export const financeService = {
   // Get yearly financial report (for BilanYear)
   getYearlyBilan: async (year) => {
     try {
-      const response = await api.get('/finance/reports/yearly', {
+      console.log('Fetching yearly bilan for year:', year); // Debug log
+      const response = await api.get('/finance/reports/bilan', {
         params: { year }
       });
+      console.log('Bilan API response:', response.data); // Debug log
       return response.data;
     } catch (error) {
-      throw error.response?.data || { message: 'Failed to fetch yearly financial report' };
+      console.error('Error in getYearlyBilan:', error);
+      throw error.response?.data || { message: 'Failed to fetch yearly financial bilan' };
     }
   },
 
   // Export yearly financial report
   exportYearlyReport: async (year) => {
     try {
-      const response = await api.get(`/finance/reports/yearly/export`, {
+      console.log('Calling export for year:', year); // Debug log
+      
+      const response = await api.get('/finance/reports/bilan/export', {
         params: { year },
-        responseType: 'blob'
+        responseType: 'blob' // Important for file downloads
       });
       
+      console.log('Export response received:', response.headers); // Debug log
+      
+      // Create blob URL and download
       const url = window.URL.createObjectURL(new Blob([response.data]));
       const link = document.createElement('a');
       link.href = url;
       
+      // Get filename from response headers or use default
       const contentDisposition = response.headers['content-disposition'];
       const filename = contentDisposition 
         ? contentDisposition.split('filename=')[1].replace(/"/g, '')
@@ -141,7 +150,21 @@ export const financeService = {
       
       return { message: 'Report exported successfully' };
     } catch (error) {
+      console.error('Export error:', error);
+      console.error('Error response:', error.response); // Debug log
       throw error.response?.data || { message: 'Failed to export yearly report' };
+    }
+  },
+
+  // Add this to financeService.js:
+  debugAllTransactions: async () => {
+    try {
+      const response = await api.get('/finance/debug-all');
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to debug transactions' };
     }
   }
 };
+
+export default financeService;

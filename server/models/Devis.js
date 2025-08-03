@@ -1,217 +1,207 @@
-const mongoose = require('mongoose');
+const { getDB } = require('../config/database');
 
-const devisSchema = new mongoose.Schema({
-  devisId: {
-    type: String,
-    required: [true, 'Please provide devis number'], // Now required
-    unique: true,
-    trim: true
-  },
-  // Company info (BAM) - Updated with correct contact info
-  companyInfo: {
-    name: {
-      type: String,
-      default: 'BAM',
-      required: true
-    },
-    address: {
-      type: String,
-      default: 'Tunis, Tunisia'
-    },
-    phone: {
-      type: String,
-      default: '+216 98920969/56100055'
-    },
-    email: {
-      type: String,
-      default: 'ste.menuiserie.bam@gmail.com'
-    }
-  },
-  // Client information (manual entry)
-  clientInfo: {
-    name: {
-      type: String,
-      required: [true, 'Please provide client name'],
-      trim: true
-    },
-    address: {
-      type: String,
-      required: [true, 'Please provide client address'],
-      trim: true
-    },
-    phone: {
-      type: String,
-      required: [true, 'Please provide client phone'],
-      trim: true
-    },
-    email: {
-      type: String,
-      trim: true
-    }
-  },
-  // Devis details
-  dateCreated: {
-    type: Date,
-    default: Date.now,
-    required: true
-  },
-  validUntil: {
-    type: Date,
-    required: [true, 'Please provide validity date']
-  },
-  // Items with Tunisian tax structure
-  items: [{
-    designation: {
-      type: String,
-      required: [true, 'Please provide item designation'],
-      trim: true
-    },
-    quantity: {
-      type: Number,
-      required: [true, 'Please provide quantity'],
-      min: [0.01, 'Quantity must be greater than 0']
-    },
-    unitPriceHT: {
-      type: Number,
-      required: [true, 'Please provide unit price HT'],
-      min: [0, 'Unit price cannot be negative']
-    },
-    tvaRate: {
-      type: Number,
-      required: [true, 'Please provide TVA rate'],
-      min: [0, 'TVA rate cannot be negative'],
-      max: [100, 'TVA rate cannot exceed 100%'],
-      default: 19 // Standard TVA rate in Tunisia
-    },
-    // These will be calculated automatically - not required for validation
-    totalHT: {
-      type: Number,
-      default: 0
-    },
-    totalTVA: {
-      type: Number,
-      default: 0
-    },
-    totalTTC: {
-      type: Number,
-      default: 0
-    }
-  }],
-  // Updated calculated totals with FODEC and Droit de Timbre
-  totals: {
-    subtotalHT: {
-      type: Number,
-      default: 0
-    },
-    fodec: {
-      type: Number,
-      default: 0 // 1% of subtotalHT
-    },
-    totalHT: {
-      type: Number,
-      default: 0 // subtotalHT + fodec
-    },
-    droitTimbre: {
-      type: Number,
-      default: 1.0 // Fixed 1 TND
-    },
-    totalTVA: {
-      type: Number,
-      default: 0
-    },
-    totalTTC: {
-      type: Number,
-      default: 0
-    }
-  },
-  // Additional information
-  notes: {
-    type: String,
-    maxlength: [1000, 'Notes cannot be more than 1000 characters']
-  },
-  conditions: {
-    type: String,
-    default: 'Devis valable pour la durée indiquée. Prix en TND. TVA incluse selon la réglementation tunisienne.'
-  },
-  status: {
-    type: String,
-    enum: ['pending', 'accepted', 'rejected', 'expired'],
-    default: 'pending'
-  },
-  createdBy: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    required: true
-  }
-}, {
-  timestamps: true
-});
-
-// Calculate totals before saving
-devisSchema.pre('save', async function(next) {
-  // Calculate item totals
-  this.items.forEach(item => {
-    const quantity = parseFloat(item.quantity) || 0;
-    const unitPrice = parseFloat(item.unitPriceHT) || 0;
-    const tvaRate = parseFloat(item.tvaRate) || 0;
-    
-    item.totalHT = quantity * unitPrice;
-    item.totalTVA = item.totalHT * (tvaRate / 100);
-    item.totalTTC = item.totalHT + item.totalTVA;
-  });
-  
-  // Calculate overall totals with FODEC and Droit de Timbre
-  this.totals.subtotalHT = this.items.reduce((sum, item) => sum + (item.totalHT || 0), 0);
-  this.totals.fodec = this.totals.subtotalHT * 0.01; // 1% FODEC
-  this.totals.totalHT = this.totals.subtotalHT + this.totals.fodec;
-  this.totals.droitTimbre = 1.0; // Fixed 1 TND
-  this.totals.totalTVA = this.items.reduce((sum, item) => sum + (item.totalTVA || 0), 0);
-  this.totals.totalTTC = this.totals.totalHT + this.totals.droitTimbre + this.totals.totalTVA;
-  
-  next();
-});
-
-// Also run calculations on update
-devisSchema.pre('findOneAndUpdate', function(next) {
-  const update = this.getUpdate();
-  
-  if (update.items) {
-    // Calculate item totals
-    update.items.forEach(item => {
-      const quantity = parseFloat(item.quantity) || 0;
-      const unitPrice = parseFloat(item.unitPriceHT) || 0;
-      const tvaRate = parseFloat(item.tvaRate) || 0;
-      
-      item.totalHT = quantity * unitPrice;
-      item.totalTVA = item.totalHT * (tvaRate / 100);
-      item.totalTTC = item.totalHT + item.totalTVA;
-    });
-    
-    // Calculate overall totals with FODEC and Droit de Timbre
-    const subtotalHT = update.items.reduce((sum, item) => sum + (item.totalHT || 0), 0);
-    const fodec = subtotalHT * 0.01;
-    const totalHT = subtotalHT + fodec;
-    const droitTimbre = 1.0;
-    const totalTVA = update.items.reduce((sum, item) => sum + (item.totalTVA || 0), 0);
-    const totalTTC = totalHT + droitTimbre + totalTVA;
-    
-    update.totals = {
-      subtotalHT,
-      fodec,
+class Devis {
+  static async create(devisData) {
+    const db = getDB();
+    const {
+      devisId,
+      company_name = 'BAM',
+      company_address = 'Tunis, Tunisia',
+      company_phone = '+216 98920969/56100055',
+      company_email = 'ste.menuiserie.bam@gmail.com',
+      client_name,
+      client_address = '',
+      client_phone = '',
+      client_email = '',
+      projectTitle,
+      projectDescription = '',
+      items, // JSON string
       totalHT,
-      droitTimbre,
+      fodec = 0,                          // ADD THIS LINE
+      droitTimbre = 1.0,
       totalTVA,
-      totalTTC
-    };
+      totalTTC,
+      status = 'draft',
+      validUntil,
+      notes = '',
+      createdBy
+    } = devisData;
+    
+    try {
+      const stmt = db.prepare(`
+        INSERT INTO devis (
+          devisId, company_name, company_address, company_phone, company_email,
+          client_name, client_address, client_phone, client_email,
+          projectTitle, projectDescription, items, totalHT, fodec, droitTimbre,
+          totalTVA, totalTTC, status, validUntil, notes, createdBy
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      
+      const result = stmt.run(
+        devisId, company_name, company_address, company_phone, company_email,
+        client_name, client_address, client_phone, client_email,
+        projectTitle, projectDescription, JSON.stringify(items), totalHT, fodec, droitTimbre,
+        totalTVA, totalTTC, status, validUntil, notes, createdBy
+      );
+      
+      return this.findById(result.lastInsertRowid);
+    } catch (error) {
+      if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+        throw new Error('Devis with this ID already exists');
+      }
+      throw error;
+    }
   }
   
-  next();
-});
+  static async findAll(options = {}) {
+    const db = getDB();
+    const { page = 1, limit = 10, status, search } = options;
+    const offset = (page - 1) * limit;
+    
+    let query = 'SELECT * FROM devis WHERE 1=1';
+    let params = [];
+    
+    if (status) {
+      query += ' AND status = ?';
+      params.push(status);
+    }
+    
+    if (search) {
+      query += ' AND (devisId LIKE ? OR client_name LIKE ? OR projectTitle LIKE ?)';
+      const searchPattern = `%${search}%`;
+      params.push(searchPattern, searchPattern, searchPattern);
+    }
+    
+    query += ' ORDER BY createdAt DESC LIMIT ? OFFSET ?';
+    params.push(limit, offset);
+    
+    const stmt = db.prepare(query);
+    const results = stmt.all(...params);
+    
+    // Parse items JSON and format data for frontend
+    return results.map(devis => ({
+      ...devis,
+      items: JSON.parse(devis.items || '[]'),
+      // Add nested structure for frontend compatibility
+      clientInfo: {
+        name: devis.client_name,
+        address: devis.client_address,
+        phone: devis.client_phone,
+        email: devis.client_email
+      },
+      totals: {
+        totalHT: devis.totalHT,
+        totalTVA: devis.totalTVA,
+        totalTTC: devis.totalTTC,
+        droitTimbre: devis.droitTimbre
+      },
+      dateCreated: devis.createdAt,
+      validUntil: devis.validUntil
+    }));
+  }
+  
+  static async findById(id) {
+    const db = getDB();
+    const stmt = db.prepare('SELECT * FROM devis WHERE id = ?');
+    const result = stmt.get(id);
+    
+    if (result) {
+      return {
+        ...result,
+        items: JSON.parse(result.items || '[]'),
+        // Add nested structure for frontend compatibility
+        clientInfo: {
+          name: result.client_name,
+          address: result.client_address,
+          phone: result.client_phone,
+          email: result.client_email
+        },
+        totals: {
+          totalHT: result.totalHT,
+          totalTVA: result.totalTVA,
+          totalTTC: result.totalTTC,
+          droitTimbre: result.droitTimbre
+        }
+      };
+    }
+    
+    return result;
+  }
+  
+  static async findOne(conditions) {
+    const db = getDB();
+    const { devisId } = conditions;
+    
+    if (devisId) {
+      const stmt = db.prepare('SELECT * FROM devis WHERE devisId = ?');
+      const result = stmt.get(devisId);
+      
+      if (result) {
+        result.items = JSON.parse(result.items || '[]');
+      }
+      
+      return result;
+    }
+    
+    return null;
+  }
+  
+  static async update(id, updateData) {
+    const db = getDB();
+    
+    // Handle items serialization
+    if (updateData.items) {
+      updateData.items = JSON.stringify(updateData.items);
+    }
+    
+    const fields = Object.keys(updateData);
+    const values = Object.values(updateData);
+    
+    const setClause = fields.map(field => `${field} = ?`).join(', ');
+    const query = `UPDATE devis SET ${setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ?`;
+    
+    const stmt = db.prepare(query);
+    stmt.run(...values, id);
+    
+    return this.findById(id);
+  }
+  
+  static async findByIdAndUpdate(id, updateData, options = {}) {
+    return this.update(id, updateData);
+  }
+  
+  static async findByIdAndDelete(id) {
+    const db = getDB();
+    const stmt = db.prepare('DELETE FROM devis WHERE id = ?');
+    stmt.run(id);
+  }
+  
+  static async delete(id) {
+    return this.findByIdAndDelete(id);
+  }
+  
+  static async count(options = {}) {
+    const db = getDB();
+    const { status, search } = options;
+    
+    let query = 'SELECT COUNT(*) as count FROM devis WHERE 1=1';
+    let params = [];
+    
+    if (status) {
+      query += ' AND status = ?';
+      params.push(status);
+    }
+    
+    if (search) {
+      query += ' AND (devisId LIKE ? OR client_name LIKE ? OR projectTitle LIKE ?)';
+      const searchPattern = `%${search}%`;
+      params.push(searchPattern, searchPattern, searchPattern);
+    }
+    
+    const stmt = db.prepare(query);
+    const result = stmt.get(...params);
+    return result.count;
+  }
+}
 
-// Index for better performance
-devisSchema.index({ devisId: 1 });
-devisSchema.index({ status: 1 });
-devisSchema.index({ createdBy: 1 });
-devisSchema.index({ 'clientInfo.name': 1 });
-
-module.exports = mongoose.model('Devis', devisSchema);
+module.exports = Devis;

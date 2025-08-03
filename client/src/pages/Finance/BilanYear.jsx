@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import DashboardLayout from '../../layouts/DashboardLayout';
-import { financeService } from '../../services/financeService';
+import  financeService  from '../../services/financeService';
 import { formatTND } from '../../utils/formatCurrency';
 import { 
   CalendarIcon,
@@ -25,7 +25,11 @@ const BilanYear = () => {
     try {
       setLoading(true);
       setError(null);
+      console.log('Fetching bilan data for year:', selectedYear); // Debug log
+      
       const data = await financeService.getYearlyBilan(selectedYear);
+      console.log('Received bilan data:', data); // Debug log
+      
       setBilanData(data);
     } catch (error) {
       console.error('Error fetching bilan data:', error);
@@ -34,6 +38,7 @@ const BilanYear = () => {
       setLoading(false);
     }
   };
+  
 
   const currentYear = new Date().getFullYear();
   const years = Array.from({ length: 10 }, (_, i) => currentYear - i);
@@ -113,7 +118,7 @@ const BilanYear = () => {
           </div>
         </div>
 
-        {bilanData && (
+        {bilanData ? (
           <>
             {/* Summary Cards */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
@@ -121,7 +126,9 @@ const BilanYear = () => {
                 <div className="flex items-center justify-between">
                   <div>
                     <h3 className="text-sm font-medium text-gray-500">Total Revenue</h3>
-                    <p className="text-2xl font-bold text-green-600">{formatTND(bilanData.summary?.totalIncome || 0)}</p>
+                    <p className="text-2xl font-bold text-green-600">
+                      {formatTND(bilanData.summary?.totalIncome || 0)}
+                    </p>
                     <div className="flex items-center mt-2">
                       <ArrowTrendingUpIcon className="w-4 h-4 text-green-500 mr-1" /> {/* Updated */}
                       <span className="text-sm text-green-600">Income</span>
@@ -137,7 +144,9 @@ const BilanYear = () => {
                 <div className="flex items-center justify-between">
                   <div>
                     <h3 className="text-sm font-medium text-gray-500">Total Expenses</h3>
-                    <p className="text-2xl font-bold text-red-600">{formatTND(bilanData.summary?.totalExpenses || 0)}</p>
+                    <p className="text-2xl font-bold text-red-600">
+                      {formatTND(bilanData.summary?.totalExpenses || 0)}
+                    </p>
                     <div className="flex items-center mt-2">
                       <ArrowTrendingDownIcon className="w-4 h-4 text-red-500 mr-1" /> {/* Updated */}
                       <span className="text-sm text-red-600">Expenses</span>
@@ -190,7 +199,7 @@ const BilanYear = () => {
             <div className="bg-white rounded-xl shadow-lg border border-gray-100 overflow-hidden">
               <div className="px-6 py-4 border-b border-gray-200">
                 <h2 className="text-xl font-semibold text-bam-navy-900">Monthly Breakdown</h2>
-                <p className="text-gray-600 text-sm mt-1">Detailed monthly financial performance</p>
+                <p className="text-gray-600 text-sm mt-1">Detailed monthly financial performance for {selectedYear}</p>
               </div>
               <div className="overflow-x-auto">
                 <table className="min-w-full divide-y divide-gray-200">
@@ -204,41 +213,53 @@ const BilanYear = () => {
                     </tr>
                   </thead>
                   <tbody className="bg-white divide-y divide-gray-200">
-                    {bilanData.monthlyData && bilanData.monthlyData.map((monthData, index) => {
-                      const profitMargin = monthData.income > 0 ? ((monthData.profit / monthData.income) * 100) : 0;
-                      return (
-                        <tr key={index} className="hover:bg-gray-50 transition-colors">
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <div className="flex items-center">
-                              <CalendarIcon className="w-4 h-4 text-gray-400 mr-2" />
-                              <span className="text-sm font-medium text-gray-900">
-                                {monthNames[monthData.month - 1]}
+                    {bilanData.monthlyData && bilanData.monthlyData.length > 0 ? (
+                      bilanData.monthlyData.map((monthData, index) => {
+                        const profitMargin = monthData.income > 0 ? ((monthData.profit / monthData.income) * 100) : 0;
+                        return (
+                          <tr key={index} className="hover:bg-gray-50 transition-colors">
+                            <td className="px-6 py-4 whitespace-nowrap">
+                              <div className="flex items-center">
+                                <CalendarIcon className="w-4 h-4 text-gray-400 mr-2" />
+                                <span className="text-sm font-medium text-gray-900">
+                                  {monthNames[monthData.month - 1]}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-6 py-4 whitespace-nowrap text-right">
+                              <span className="text-sm font-medium text-green-600">
+                                {formatTND(monthData.income || 0)}
                               </span>
-                            </div>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-right">
-                            <span className="text-sm font-medium text-green-600">
-                              {formatTND(monthData.income || 0)}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-right">
-                            <span className="text-sm font-medium text-red-600">
-                              {formatTND(monthData.expenses || 0)}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-right">
-                            <span className={`text-sm font-medium ${(monthData.profit || 0) >= 0 ? 'text-blue-600' : 'text-red-600'}`}>
-                              {formatTND(monthData.profit || 0)}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-right">
-                            <span className={`text-sm font-medium ${profitMargin >= 0 ? 'text-blue-600' : 'text-red-600'}`}>
-                              {profitMargin.toFixed(1)}%
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                            </td>
+                            <td className="px-6 py-4 whitespace-nowrap text-right">
+                              <span className="text-sm font-medium text-red-600">
+                                {formatTND(monthData.expenses || 0)}
+                              </span>
+                            </td>
+                            <td className="px-6 py-4 whitespace-nowrap text-right">
+                              <span className={`text-sm font-medium ${(monthData.profit || 0) >= 0 ? 'text-blue-600' : 'text-red-600'}`}>
+                                {formatTND(monthData.profit || 0)}
+                              </span>
+                            </td>
+                            <td className="px-6 py-4 whitespace-nowrap text-right">
+                              <span className={`text-sm font-medium ${profitMargin >= 0 ? 'text-blue-600' : 'text-red-600'}`}>
+                                {profitMargin.toFixed(1)}%
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan="5" className="px-6 py-12 text-center">
+                          <div className="flex flex-col items-center">
+                            <DocumentChartBarIcon className="w-16 h-16 text-gray-300 mb-4" />
+                            <h3 className="text-lg font-medium text-gray-900 mb-2">No financial data found</h3>
+                            <p className="text-gray-500">No transactions recorded for {selectedYear}</p>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -325,6 +346,12 @@ const BilanYear = () => {
               </div>
             </div>
           </>
+        ) : (
+          <div className="bg-white rounded-xl shadow-lg p-12 text-center border border-gray-100">
+            <DocumentChartBarIcon className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+            <h3 className="text-lg font-medium text-gray-900 mb-2">No Data Available</h3>
+            <p className="text-gray-500">Financial data for {selectedYear} is not available yet.</p>
+          </div>
         )}
       </div>
     </DashboardLayout>

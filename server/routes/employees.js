@@ -7,9 +7,12 @@ const {
   giveBonusToEmployee,
   getEmployeeBonusHistory,
   deleteEmployee,
-  updateEmployeeStatus
+  updateEmployeeStatus,
+  triggerSalaryProcessing,
+  giveAdvanceToEmployee,
+  getEmployeeAdvanceHistory
 } = require('../controllers/employeeController');
-const { protect, managerOrAdmin } = require('../middleware/auth');
+const { protect, managerOrAdmin, adminOnly } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -30,5 +33,13 @@ router.route('/:id/bonuses')
 
 router.route('/:id/status')
   .patch(protect, managerOrAdmin, updateEmployeeStatus);
+
+router.post('/trigger-salary-processing', protect, adminOnly, triggerSalaryProcessing);
+
+// Add these routes if they're missing:
+router.patch('/:id/bonus', protect, managerOrAdmin, giveBonusToEmployee);
+router.patch('/:id/advance', protect, managerOrAdmin, giveAdvanceToEmployee);
+router.get('/:id/bonuses', protect, getEmployeeBonusHistory);
+router.get('/:id/advances', protect, getEmployeeAdvanceHistory);
 
 module.exports = router;

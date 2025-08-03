@@ -28,7 +28,24 @@ const Devis = () => {
     try {
       setLoading(true);
       const response = await devisService.getAllDevis();
-      setDevisList(response.devis || []);
+      console.log('Raw API response:', response); // Debug log
+      
+      const devisList = response.devis || [];
+      console.log('Processed devis list:', devisList); // Debug log
+      
+      // Log each devis to see structure
+      devisList.forEach((devis, index) => {
+        console.log(`Devis ${index}:`, {
+          id: devis.id,
+          devisId: devis.devisId,
+          totalTTC: devis.totalTTC,
+          totals: devis.totals,
+          clientInfo: devis.clientInfo,
+          client_name: devis.client_name
+        });
+      });
+      
+      setDevisList(devisList);
     } catch (error) {
       console.error('Error fetching devis:', error);
       setDevisList([]);
@@ -50,7 +67,7 @@ const Devis = () => {
   const handleDelete = async (devis) => {
     if (window.confirm('Are you sure you want to delete this devis?')) {
       try {
-        await devisService.deleteDevis(devis._id);
+        await devisService.deleteDevis(devis.id);
         fetchDevis();
         alert('Devis deleted successfully!');
       } catch (error) {
@@ -60,24 +77,34 @@ const Devis = () => {
     }
   };
 
-  const handleStatusUpdate = async (devisId, newStatus) => {
+  const handleStatusUpdate = async (devis, newStatus) => {
     try {
+      console.log('Updating status for devis:', devis); // Debug log
+      // Fix: Use 'id' instead of '_id' for SQLite
+      const devisId = devis.id || devis._id;
+      console.log('Using devis ID:', devisId); // Debug log
+      
       await devisService.updateDevisStatus(devisId, newStatus);
       fetchDevis();
       alert('Devis status updated successfully!');
     } catch (error) {
       console.error('Error updating status:', error);
-      alert('Error updating devis status');
+      alert('Error updating devis status: ' + (error.message || 'Unknown error'));
     }
   };
 
   const handleExport = async (devis) => {
     try {
-      await devisService.exportDevisToExcel(devis._id);
+      console.log('Exporting devis:', devis); // Debug log
+      // Fix: Use 'id' instead of '_id' for SQLite
+      const devisId = devis.id || devis._id;
+      console.log('Using devis ID:', devisId); // Debug log
+      
+      await devisService.exportDevisToExcel(devisId);
       alert('Devis exported successfully!');
     } catch (error) {
       console.error('Error exporting devis:', error);
-      alert('Error exporting devis');
+      alert('Error exporting devis: ' + (error.message || 'Unknown error'));
     }
   };
 
@@ -109,11 +136,20 @@ const Devis = () => {
     }
   };
 
-  // Calculate stats
+  // Calculate stats with better fallback logic
   const totalDevis = devisList.length;
   const pendingDevis = devisList.filter(d => d.status === 'pending').length;
   const acceptedDevis = devisList.filter(d => d.status === 'accepted').length;
-  const totalValue = devisList.reduce((sum, devis) => sum + (devis.totals?.totalTTC || 0), 0);
+
+  // Fix: Handle both nested and flat structures for total calculation
+  const totalValue = devisList.reduce((sum, devis) => {
+    // Try multiple possible locations for totalTTC
+    const totalTTC = devis.totals?.totalTTC || devis.totalTTC || 0;
+    console.log(`Devis ${devis.devisId}: totalTTC = ${totalTTC}`); // Debug log
+    return sum + totalTTC;
+  }, 0);
+
+  console.log('Total value calculated:', totalValue); // Debug log
 
   if (loading) {
     return (
@@ -236,7 +272,7 @@ const Devis = () => {
                   </tr>
                 ) : (
                   devisList.map((devis) => (
-                    <tr key={devis._id} className="hover:bg-gray-50 transition-colors">
+                    <tr key={devis.id || devis._id} className="hover:bg-gray-50 transition-colors">
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="text-sm font-semibold text-bam-navy-900">
                           {devis.devisId}
@@ -245,22 +281,26 @@ const Devis = () => {
                       <td className="px-6 py-4">
                         <div>
                           <div className="text-sm font-medium text-gray-900">
-                            {devis.clientInfo?.name}
+                            {/* Fix: Handle both nested and flat structures */}
+                            {devis.clientInfo?.name || devis.client_name || 'N/A'}
                           </div>
                           <div className="text-sm text-gray-500">
-                            {devis.clientInfo?.phone}
+                            {devis.clientInfo?.phone || devis.client_phone || 'N/A'}
                           </div>
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                        {new Date(devis.dateCreated).toLocaleDateString('en-GB')}
+                        {/* Fix: Handle date formatting */}
+                        {devis.dateCreated ? new Date(devis.dateCreated).toLocaleDateString('en-GB') : 
+                         devis.createdAt ? new Date(devis.createdAt).toLocaleDateString('en-GB') : 'N/A'}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                        {new Date(devis.validUntil).toLocaleDateString('en-GB')}
+                        {devis.validUntil ? new Date(devis.validUntil).toLocaleDateString('en-GB') : 'N/A'}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span className="text-lg font-bold text-bam-navy-900">
-                          {formatTND(devis.totals?.totalTTC || 0)}
+                          {/* Fix: Handle both nested and flat structures */}
+                          {formatTND(devis.totals?.totalTTC || devis.totalTTC || 0)}
                         </span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
@@ -288,14 +328,14 @@ const Devis = () => {
                           {devis.status === 'pending' && (
                             <>
                               <button
-                                onClick={() => handleStatusUpdate(devis._id, 'accepted')}
+                                onClick={() => handleStatusUpdate(devis, 'accepted')}
                                 className="text-green-600 hover:text-green-900 p-2 rounded-full hover:bg-green-50 transition-colors"
                                 title="Accept"
                               >
                                 <CheckIcon className="w-4 h-4" />
                               </button>
                               <button
-                                onClick={() => handleStatusUpdate(devis._id, 'rejected')}
+                                onClick={() => handleStatusUpdate(devis, 'rejected')}
                                 className="text-red-600 hover:text-red-900 p-2 rounded-full hover:bg-red-50 transition-colors"
                                 title="Reject"
                               >
@@ -330,7 +370,8 @@ const Devis = () => {
               fetchDevis();
             }}
           />
-        )}
+        )
+        }
       </div>
     </DashboardLayout>
   );
@@ -339,12 +380,11 @@ const Devis = () => {
 // Devis Form Component
 const DevisForm = ({ devis, onClose, onSave }) => {
   const [formData, setFormData] = useState({
-    devisId: '', // Add devisId field for manual entry
+    devisId: '',
     clientInfo: {
       name: '',
-      address: '',
-      phone: '',
-      email: ''
+      address: ''
+      // REMOVED: phone: '', email: ''  
     },
     validUntil: '',
     items: [{ 
@@ -357,15 +397,16 @@ const DevisForm = ({ devis, onClose, onSave }) => {
   });
   const [loading, setLoading] = useState(false);
 
+  // Update around line 400-420:
   useEffect(() => {
     if (devis) {
       setFormData({
-        devisId: devis.devisId || '', // Include devisId when editing
-        clientInfo: devis.clientInfo || {
-          name: '',
-          address: '',
-          phone: '',
-          email: ''
+        devisId: devis.devisId || '',
+        clientInfo: {
+          // Handle both nested and flat structures from backend
+          name: devis.clientInfo?.name || devis.client_name || '',
+          address: devis.clientInfo?.address || devis.client_address || ''
+          // REMOVED: phone and email fields
         },
         validUntil: devis.validUntil ? new Date(devis.validUntil).toISOString().split('T')[0] : '',
         items: devis.items || [{ 
@@ -374,7 +415,7 @@ const DevisForm = ({ devis, onClose, onSave }) => {
           unitPriceHT: 0, 
           tvaRate: 19 
         }],
-        notes: devis.notes || ''
+        notes: devis.notes || devis.projectDescription || ''
       });
     }
   }, [devis]);
@@ -391,11 +432,70 @@ const DevisForm = ({ devis, onClose, onSave }) => {
         return;
       }
 
+      // Validate client information
+      if (!formData.clientInfo.name || !formData.clientInfo.name.trim()) {
+        alert('Please enter client name');
+        setLoading(false);
+        return;
+      }
+
+      if (!formData.clientInfo.address || !formData.clientInfo.address.trim()) {
+        alert('Please enter client address');
+        setLoading(false);
+        return;
+      }
+
+      // Transform nested clientInfo to flat structure for backend
+      const devisData = {
+        devisId: formData.devisId.trim(),
+        // Flatten client info to match backend expectations
+        client_name: formData.clientInfo.name.trim(),
+        client_address: formData.clientInfo.address.trim(),
+        // REMOVED: client_phone and client_email
+        validUntil: formData.validUntil,
+        projectTitle: formData.clientInfo.name.trim() ,
+        projectDescription: formData.notes || '',
+        items: formData.items.map(item => ({
+          designation: item.designation,
+          quantity: parseFloat(item.quantity) || 1,
+          unitPriceHT: parseFloat(item.unitPriceHT) || 0,
+          tvaRate: parseFloat(item.tvaRate) || 19,
+          totalHT: (parseFloat(item.quantity) || 1) * (parseFloat(item.unitPriceHT) || 0),
+          totalTVA: (parseFloat(item.quantity) || 1) * (parseFloat(item.unitPriceHT) || 0) * (parseFloat(item.tvaRate) || 19) / 100,
+          totalTTC: (parseFloat(item.quantity) || 1) * (parseFloat(item.unitPriceHT) || 0) * (1 + (parseFloat(item.tvaRate) || 19) / 100)
+        })),
+        notes: formData.notes || ''
+      };
+
+      // Calculate totals
+      const totalHT = devisData.items.reduce((sum, item) => sum + item.totalHT, 0);
+      const totalTVA = devisData.items.reduce((sum, item) => sum + item.totalTVA, 0);
+      const fodec = totalHT * 0.01; // 1% FODEC
+      const netPayableHT = totalHT + fodec;
+      const droitTimbre = 1.0; // Fixed droit de timbre
+      const finalTotalTTC = netPayableHT + totalTVA + droitTimbre;
+
+      devisData.totalHT = totalHT;
+      devisData.totalTVA = totalTVA;
+      devisData.totalTTC = finalTotalTTC; // This should be the correct total
+      devisData.droitTimbre = droitTimbre;
+      devisData.fodec = fodec;
+
+      console.log('Calculated totals:', {
+        totalHT,
+        totalTVA,
+        finalTotalTTC,
+        fodec,
+        droitTimbre
+      }); // Debug log
+
       if (devis) {
-        await devisService.updateDevis(devis._id, formData);
+        const devisId = devis.id || devis._id;
+        console.log('Updating devis with ID:', devisId); // Debug log
+        await devisService.updateDevis(devisId, devisData);
         alert('Devis updated successfully!');
       } else {
-        await devisService.createDevis(formData);
+        await devisService.createDevis(devisData);
         alert('Devis created successfully!');
       }
       onSave();
@@ -477,7 +577,7 @@ const DevisForm = ({ devis, onClose, onSave }) => {
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-6">
-          {/* NEW: Devis Information Section */}
+          {/* Devis Information Section */}
           <div className="bg-blue-50 rounded-xl p-6 border border-blue-200">
             <h3 className="text-lg font-semibold text-blue-900 mb-4">Devis Information</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -563,41 +663,6 @@ const DevisForm = ({ devis, onClose, onSave }) => {
                   className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-200 focus:border-blue-500"
                   placeholder="Enter client address"
                 />
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Phone *
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={formData.clientInfo.phone}
-                    onChange={(e) => setFormData({
-                      ...formData,
-                      clientInfo: { ...formData.clientInfo, phone: e.target.value }
-                    })}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-200 focus:border-blue-500"
-                    placeholder="Enter phone number"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Email
-                  </label>
-                  <input
-                    type="email"
-                    value={formData.clientInfo.email}
-                    onChange={(e) => setFormData({
-                      ...formData,
-                      clientInfo: { ...formData.clientInfo, email: e.target.value }
-                    })}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-200 focus:border-blue-500"
-                    placeholder="Enter email (optional)"
-                  />
-                </div>
               </div>
             </div>
           </div>
@@ -708,6 +773,41 @@ const DevisForm = ({ devis, onClose, onSave }) => {
                   })}
                 </tbody>
               </table>
+            </div>
+          </div>
+
+          {/* Totals Summary */}
+          <div className="bg-gray-50 rounded-xl p-6 border border-gray-200">
+            <h3 className="text-lg font-semibold text-bam-navy-900 mb-4">Summary</h3>
+            <div className="grid grid-cols-2 gap-4 text-sm">
+              <div className="space-y-2">
+                <div className="flex justify-between">
+                  <span>Subtotal H.T:</span>
+                  <span>{totals.subtotalHT.toFixed(3)} TND</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>FODEC (1%):</span>
+                  <span>{fodec.toFixed(3)} TND</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Net à payer H.T:</span>
+                  <span>{totalHT.toFixed(3)} TND</span>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="flex justify-between">
+                  <span>Droit de timbre:</span>
+                  <span>{droitTimbre.toFixed(3)} TND</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Total TVA:</span>
+                  <span>{totals.totalTVA.toFixed(3)} TND</span>
+                </div>
+                <div className="flex justify-between font-bold text-lg border-t pt-2">
+                  <span>TOTAL T.T.C:</span>
+                  <span>{finalTotalTTC.toFixed(3)} TND</span>
+                </div>
+              </div>
             </div>
           </div>
 

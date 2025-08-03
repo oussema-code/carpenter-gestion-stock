@@ -1,5 +1,5 @@
 const Stock = require('../models/Stock');
-const Transaction = require('../models/Transaction'); // Add this import
+const Transaction = require('../models/Transaction');
 
 // Helper function to generate transaction ID
 const generateTransactionId = () => {
@@ -14,33 +14,16 @@ const generateTransactionId = () => {
 const getStockItems = async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 100; // Increased for better performance
-    const startIndex = (page - 1) * limit;
+    const limit = parseInt(req.query.limit) || 100;
+    const { type, category, search } = req.query;
 
-    const query = { isActive: true };
-    
-    if (req.query.type) {
-      query.type = req.query.type;
-    }
-    
-    if (req.query.category) {
-      query.category = req.query.category;
-    }
-    
-    if (req.query.search) {
-      query.$or = [
-        { name: { $regex: req.query.search, $options: 'i' } },
-        { category: { $regex: req.query.search, $options: 'i' } },
-        { description: { $regex: req.query.search, $options: 'i' } }
-      ];
-    }
+    const options = { page, limit };
+    if (type) options.type = type;
+    if (category) options.category = category;
+    if (search) options.search = search;
 
-    const total = await Stock.countDocuments(query);
-    const stockItems = await Stock.find(query)
-      .populate('createdBy', 'name email')
-      .skip(startIndex)
-      .limit(limit)
-      .sort({ lastUpdated: -1 });
+    const stockItems = await Stock.findAll(options);
+    const total = await Stock.count(options);
 
     res.json({
       stockItems,
@@ -59,131 +42,113 @@ const getStockItems = async (req, res) => {
 // @access  Private (Manager/Admin)
 const createStockItem = async (req, res) => {
   try {
-    const { type, category, quantity, unit, price, description } = req.body;
+    const { type, category, quantity, unit, totalPrice, description } = req.body;
     
     // Generate name from type and category
     const name = `${type} - ${category}`;
     
-    // Check if product already exists with same name, type, and category
+    // Calculate price per unit from total price
+    const totalValue = parseFloat(totalPrice);
+    const pricePerUnit = totalValue / parseFloat(quantity);
+    
+    // Check if product already exists
     const existingItem = await Stock.findOne({ 
       name, 
       type, 
-      category, 
-      isActive: true 
+      category 
     });
 
     if (existingItem) {
-      // Product exists - update quantity and create expense transaction for additional stock
+      // Product exists - update quantity using weighted average
       const addedQuantity = parseFloat(quantity);
-      const totalCost = addedQuantity * parseFloat(price);
       
-      // 1. Create expense transaction first
+      // Create expense transaction
       const transactionData = {
         transactionId: generateTransactionId(),
         type: 'expense',
         category: 'Materials',
         description: `Stock purchase: ${name} (+${addedQuantity} ${unit})`,
-        amount: totalCost,
+        amount: totalValue,
         currency: 'TND',
-        date: new Date(),
-        paymentMethod: 'bank-transfer',
+        date: new Date().toISOString().split('T')[0],
+        paymentMethod: 'virement-bancaire',
         status: 'completed',
-        createdBy: req.user._id,
-        notes: `Added ${addedQuantity} ${unit} to existing stock. Price: ${parseFloat(price)} TND per ${unit}`
+        createdBy: req.user.id,
+        notes: `Added ${addedQuantity} ${unit} to existing stock. Total cost: ${totalValue.toFixed(2)} TND`
       };
 
       const transaction = await Transaction.create(transactionData);
 
-      // 2. Update existing stock item
-      existingItem.quantity += addedQuantity;
-      existingItem.lastUpdated = Date.now();
+      // Update existing stock with weighted average pricing
+      const newTotalQuantity = existingItem.quantity + addedQuantity;
+      const existingTotalValue = existingItem.totalValue || (existingItem.quantity * existingItem.pricePerUnit);
+      const newTotalValue = existingTotalValue + totalValue;
+      const newPricePerUnit = newTotalValue / newTotalQuantity;
+
+      const updatedData = {
+        quantity: newTotalQuantity,
+        totalValue: newTotalValue,
+        pricePerUnit: newPricePerUnit
+      };
       
-      // Update price if provided (latest price)
-      if (price) {
-        existingItem.price = parseFloat(price);
-        existingItem.purchasePrice = parseFloat(price);
-        existingItem.sellingPrice = parseFloat(price);
-      }
-      
-      // Add description if provided
       if (description && description.trim()) {
-        existingItem.description = description;
+        updatedData.description = description;
       }
 
-      await existingItem.save();
-
-      const populatedItem = await Stock.findById(existingItem._id)
-        .populate('createdBy', 'name email');
+      const updatedItem = await Stock.update(existingItem.id, updatedData);
 
       res.status(201).json({
-        ...populatedItem.toObject(),
+        ...updatedItem,
         transaction: transaction,
-        message: `Stock quantity added to existing product. Expense of ${totalCost.toFixed(2)} TND recorded.`
+        message: `Stock added to existing product. Total expense: ${totalValue.toFixed(2)} TND recorded. Updated price per unit: ${newPricePerUnit.toFixed(3)} TND`
       });
     } else {
-      // New product - create new item and expense transaction
-      const totalCost = parseFloat(quantity) * parseFloat(price);
-
-      // 1. Create expense transaction first
+      // New product - create new item
+      
+      // Create expense transaction first
       const transactionData = {
         transactionId: generateTransactionId(),
         type: 'expense',
         category: 'Materials',
         description: `New stock purchase: ${name} (${quantity} ${unit})`,
-        amount: totalCost,
+        amount: totalValue,
         currency: 'TND',
-        date: new Date(),
-        paymentMethod: 'bank-transfer',
+        date: new Date().toISOString().split('T')[0],
+        paymentMethod: 'virement-bancaire',
         status: 'completed',
-        createdBy: req.user._id,
-        notes: `Initial stock purchase. Price: ${parseFloat(price)} TND per ${unit}`
+        createdBy: req.user.id,
+        notes: `Initial stock purchase. Total cost: ${totalValue.toFixed(2)} TND`
       };
 
       const transaction = await Transaction.create(transactionData);
 
-      // 2. Create new stock item
+      // Create new stock item
       const stockData = {
         name,
         type,
         category,
         description: description || '',
-        unit,
         quantity: parseFloat(quantity),
-        price: parseFloat(price),
+        unit,
+        totalValue: totalValue,
+        pricePerUnit: pricePerUnit,
         minQuantity: 0,
-        purchasePrice: parseFloat(price),
-        sellingPrice: parseFloat(price),
-        supplier: {
-          name: 'N/A',
-          contact: 'N/A'
-        },
+        supplier_name: 'N/A',
+        supplier_contact: 'N/A',
         location: 'Main Warehouse',
-        createdBy: req.user._id,
-        isActive: true
+        createdBy: req.user.id
       };
 
       const stockItem = await Stock.create(stockData);
 
-      const populatedItem = await Stock.findById(stockItem._id)
-        .populate('createdBy', 'name email');
-
       res.status(201).json({
-        ...populatedItem.toObject(),
+        ...stockItem,
         transaction: transaction,
-        message: `New product created successfully. Expense of ${totalCost.toFixed(2)} TND recorded.`
+        message: `New product created. Total expense: ${totalValue.toFixed(2)} TND recorded. Price per unit: ${pricePerUnit.toFixed(3)} TND`
       });
     }
   } catch (error) {
     console.error('Error creating stock item:', error);
-    
-    // Handle different types of duplicate key errors
-    if (error.code === 11000) {
-      const field = Object.keys(error.keyPattern || {})[0];
-      return res.status(400).json({ 
-        message: `A stock item with this ${field || 'combination'} already exists. Please check your data or update the existing item.` 
-      });
-    }
-    
     res.status(400).json({ message: error.message });
   }
 };
@@ -193,8 +158,7 @@ const createStockItem = async (req, res) => {
 // @access  Private
 const getStockItem = async (req, res) => {
   try {
-    const stockItem = await Stock.findById(req.params.id)
-      .populate('createdBy', 'name email');
+    const stockItem = await Stock.findById(req.params.id);
 
     if (!stockItem) {
       return res.status(404).json({ message: 'Stock item not found' });
@@ -218,18 +182,12 @@ const updateStockItem = async (req, res) => {
       return res.status(404).json({ message: 'Stock item not found' });
     }
 
-    // Handle minQuantity field (it might come as minQuantity or minStock)
+    // Handle minQuantity field
     if (req.body.minQuantity !== undefined) {
       req.body.minQuantity = parseFloat(req.body.minQuantity) || 0;
     }
 
-    // Update fields
-    const updatedStockItem = await Stock.findByIdAndUpdate(
-      req.params.id,
-      { ...req.body, lastUpdated: Date.now() },
-      { new: true, runValidators: true }
-    ).populate('createdBy', 'name email');
-
+    const updatedStockItem = await Stock.update(req.params.id, req.body);
     res.json(updatedStockItem);
   } catch (error) {
     console.error('Error updating stock item:', error);
@@ -248,10 +206,7 @@ const deleteStockItem = async (req, res) => {
       return res.status(404).json({ message: 'Stock item not found' });
     }
 
-    // Soft delete - mark as inactive
-    stockItem.isActive = false;
-    await stockItem.save();
-
+    await Stock.delete(req.params.id);
     res.json({ message: 'Stock item deleted successfully' });
   } catch (error) {
     console.error('Error deleting stock item:', error);
@@ -264,12 +219,7 @@ const deleteStockItem = async (req, res) => {
 // @access  Private
 const getLowStockItems = async (req, res) => {
   try {
-    const lowStockItems = await Stock.find({
-      $expr: { $lte: ['$quantity', '$minQuantity'] },
-      isActive: true
-    }).populate('createdBy', 'name email')
-      .sort({ quantity: 1 });
-
+    const lowStockItems = await Stock.getLowStockItems();
     res.json(lowStockItems);
   } catch (error) {
     console.error('Error fetching low stock items:', error);
@@ -299,19 +249,19 @@ const reduceStockQuantity = async (req, res) => {
     // Calculate the cost of used stock
     const usedStockValue = reduceAmount * (stockItem.purchasePrice || stockItem.price || 0);
 
-    // Create expense transaction for stock usage (optional - for detailed tracking)
+    // Create expense transaction for stock usage
     if (usedStockValue > 0) {
       const transactionData = {
         transactionId: generateTransactionId(),
         type: 'expense',
-        category: 'Labor', // Stock usage for production goes under Labor
+        category: 'Labor',
         description: `Stock usage: ${stockItem.name} (-${reduceAmount} ${stockItem.unit})`,
         amount: usedStockValue,
         currency: 'TND',
-        date: new Date(),
-        paymentMethod: 'cash', // Changed from 'internal' to 'cash' (valid enum value)
+        date: new Date().toISOString().split('T')[0],
+        paymentMethod: 'virement-bancaire',
         status: 'completed',
-        createdBy: req.user._id,
+        createdBy: req.user.id,
         notes: reason || 'Stock used in production/project'
       };
 
@@ -319,16 +269,14 @@ const reduceStockQuantity = async (req, res) => {
     }
 
     // Reduce quantity
-    stockItem.quantity -= reduceAmount;
-    stockItem.lastUpdated = Date.now();
+    const updatedData = {
+      quantity: stockItem.quantity - reduceAmount
+    };
     
-    await stockItem.save();
-
-    const populatedItem = await Stock.findById(stockItem._id)
-      .populate('createdBy', 'name email');
+    const updatedItem = await Stock.update(req.params.id, updatedData);
 
     res.json({
-      ...populatedItem.toObject(),
+      ...updatedItem,
       message: `Reduced ${reduceAmount} ${stockItem.unit} from stock. Usage cost: ${usedStockValue.toFixed(2)} TND recorded.`
     });
   } catch (error) {
@@ -342,12 +290,7 @@ const reduceStockQuantity = async (req, res) => {
 // @access  Private
 const getStockByCategory = async (req, res) => {
   try {
-    const stockItems = await Stock.find({ 
-      category: req.params.category,
-      isActive: true 
-    }).populate('createdBy', 'name email')
-      .sort({ name: 1 });
-
+    const stockItems = await Stock.findByCategory(req.params.category);
     res.json(stockItems);
   } catch (error) {
     console.error('Error fetching stock by category:', error);
@@ -360,12 +303,7 @@ const getStockByCategory = async (req, res) => {
 // @access  Private
 const getStockByType = async (req, res) => {
   try {
-    const stockItems = await Stock.find({ 
-      type: req.params.type,
-      isActive: true 
-    }).populate('createdBy', 'name email')
-      .sort({ category: 1, name: 1 });
-
+    const stockItems = await Stock.findByType(req.params.type);
     res.json(stockItems);
   } catch (error) {
     console.error('Error fetching stock by type:', error);

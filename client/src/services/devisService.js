@@ -64,9 +64,17 @@ export const devisService = {
   // Export devis to Excel
   exportDevisToExcel: async (id) => {
     try {
+      console.log('Exporting devis with ID:', id); // Debug log
+      
+      if (!id) {
+        throw new Error('Devis ID is required for export');
+      }
+      
       const response = await api.get(`/devis/${id}/export`, {
         responseType: 'blob' // Important for file download
       });
+      
+      console.log('Export response received'); // Debug log
       
       // Create blob link to download
       const url = window.URL.createObjectURL(new Blob([response.data]));
@@ -79,6 +87,8 @@ export const devisService = {
         ? contentDisposition.split('filename=')[1].replace(/"/g, '')
         : `Devis_${id}.xlsx`;
       
+      console.log('Download filename:', filename); // Debug log
+      
       link.setAttribute('download', filename);
       document.body.appendChild(link);
       link.click();
@@ -87,7 +97,12 @@ export const devisService = {
       
       return { message: 'Devis exported successfully' };
     } catch (error) {
-      throw error.response?.data || { message: 'Failed to export devis' };
+      console.error('Export error details:', error);
+      if (error.response) {
+        console.error('Response status:', error.response.status);
+        console.error('Response data:', error.response.data);
+      }
+      throw error.response?.data || { message: 'Failed to export devis: ' + (error.message || 'Unknown error') };
     }
   }
 };

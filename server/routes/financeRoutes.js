@@ -14,12 +14,14 @@ const {
   getEmployeeExpenses,
   getFilteredFinancialData,
   getMonthlyReportFiltered,
-  getYearlyFinancialReport // Make sure this is imported
+  getYearlyFinancialReport,
+  getYearlyBilan,
+  getYearlyBilanExport
 } = require('../controllers/financeController');
 
 const { protect } = require('../middleware/auth');
 
-// Apply auth middleware
+// Apply auth middleware to all routes
 router.use(protect);
 
 // Main transaction routes
@@ -46,14 +48,20 @@ router.route('/date-range')
 router.route('/reports/monthly')
   .get(getMonthlyReport);
 
-router.route('/reports/yearly')  // ADD THIS ROUTE
+router.route('/reports/yearly')
   .get(getYearlyFinancialReport);
+
+router.route('/reports/bilan')
+  .get(getYearlyBilan);
+
+router.route('/reports/bilan/export')
+  .get(getYearlyBilanExport);
 
 router.route('/summary')
   .get(getFinancialSummary);
 
 // Employee expenses route
-router.route('/employees/expenses')
+router.route('/employee-expenses')
   .get(getEmployeeExpenses);
 
 // Filtered data route

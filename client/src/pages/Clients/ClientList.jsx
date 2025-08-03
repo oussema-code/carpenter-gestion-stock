@@ -13,7 +13,8 @@ import {
   EnvelopeIcon,
   CurrencyDollarIcon,
   MinusIcon,
-  PlusCircleIcon
+  PlusCircleIcon,
+  ClockIcon
 } from '@heroicons/react/24/outline';
 
 const ClientList = () => {
@@ -22,7 +23,7 @@ const ClientList = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
-  const navigate = useNavigate();
+  const navigate = useNavigate(); // ✅ This is defined here
 
   useEffect(() => {
     fetchClients();
@@ -41,14 +42,19 @@ const ClientList = () => {
     }
   };
 
+  // ✅ All handler functions should be inside the component:
+  const handleViewPaymentHistory = (client) => {
+    navigate(`/clients/${client.id}/payment-history`);
+  };
+
   const handleEdit = (client) => {
-    navigate(`/clients/edit/${client._id}`, { state: { client } });
+    navigate(`/clients/edit/${client.id}`);
   };
 
   const handleDelete = async (client) => {
     if (window.confirm(`Are you sure you want to delete ${getClientDisplayName(client)}?`)) {
       try {
-        await clientService.deleteClient(client._id);
+        await clientService.deleteClient(client.id);
         fetchClients();
         alert('Client deleted successfully!');
       } catch (error) {
@@ -60,9 +66,9 @@ const ClientList = () => {
 
   const getClientDisplayName = (client) => {
     if (client.type === 'individual') {
-      return `${client.personalInfo?.firstName || ''} ${client.personalInfo?.lastName || ''}`.trim();
+      return `${client.firstName || ''} ${client.lastName || ''}`.trim();
     } else {
-      return client.companyInfo?.name || 'Company';
+      return client.companyName || client.firstName + ' ' + client.lastName || 'Company';
     }
   };
 
@@ -81,9 +87,9 @@ const ClientList = () => {
 
   // Get amount owed (negative balance means they owe money)
   const getAmountOwed = (client) => {
-    const balance = client.financialInfo?.currentBalance || 0;
-    return balance < 0 ? Math.abs(balance) : 0;
-  };
+  const balance = client.currentBalance || 0; // Fixed: Use client.currentBalance directly instead of client.financialInfo?.currentBalance
+  return balance < 0 ? Math.abs(balance) : 0;
+};
 
   // Get payment status based on amount owed
   const getPaymentStatus = (client) => {
@@ -91,18 +97,16 @@ const ClientList = () => {
     if (amountOwed === 0) {
       return { status: 'Paid', color: 'bg-green-100 text-green-800' };
     } else if (amountOwed > 0) {
-      return { status: `Owes ${amountOwed.toFixed(2)} MAD`, color: 'bg-red-100 text-red-800' };
+      return { status: `Owes ${amountOwed.toFixed(2)} TND`, color: 'bg-red-100 text-red-800' }; // Fixed: Changed MAD to TND
     }
     return { status: 'No debt', color: 'bg-gray-100 text-gray-800' };
   };
 
   const filteredClients = clients.filter(client => {
     const displayName = getClientDisplayName(client).toLowerCase();
-    const email = client.contactInfo?.email?.toLowerCase() || '';
-    const phone = client.contactInfo?.phone?.toLowerCase() || '';
+    const phone = client.phone?.toLowerCase() || '';
     
     const matchesSearch = displayName.includes(searchTerm.toLowerCase()) ||
-                         email.includes(searchTerm.toLowerCase()) ||
                          phone.includes(searchTerm.toLowerCase());
     
     const matchesType = typeFilter === 'all' || client.type === typeFilter;
@@ -286,7 +290,7 @@ const ClientList = () => {
                     const paymentStatus = getPaymentStatus(client);
                     
                     return (
-                      <tr key={client._id} className="hover:bg-gray-50 transition-colors">
+                      <tr key={client.id} className="hover:bg-gray-50 transition-colors">
                         <td className="px-6 py-4 whitespace-nowrap">
                           <div className="flex items-center">
                             <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
@@ -319,13 +323,13 @@ const ClientList = () => {
                           <div className="space-y-1">
                             <div className="flex items-center text-sm text-gray-500">
                               <PhoneIcon className="w-4 h-4 text-gray-400 mr-2" />
-                              {client.contactInfo?.phone || 'No phone'}
+                              {client.phone || 'No phone'} {/* Fixed: Use client.phone directly */}
                             </div>
                           </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                           <div>
-                            {client.address?.city || 'No location'}
+                            {client.city || 'No location'} {/* Fixed: Use client.city directly */}
                           </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
@@ -344,9 +348,21 @@ const ClientList = () => {
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                           <div className="flex items-center justify-end space-x-2">
+                            {/* Payment button (only if client owes money) */}
                             {amountOwed > 0 && (
                               <PaymentButton client={client} onPayment={fetchClients} />
                             )}
+                            
+                            {/* Payment History button */}
+                            <button
+                              onClick={() => handleViewPaymentHistory(client)}
+                              className="text-blue-600 hover:text-blue-900 p-1 rounded-full hover:bg-blue-50 transition-colors"
+                              title="View Payment History"
+                            >
+                              <ClockIcon className="w-4 h-4" />
+                            </button>
+                            
+                            {/* Edit button */}
                             <button
                               onClick={() => handleEdit(client)}
                               className="text-bam-orange-600 hover:text-bam-orange-900 p-1 rounded-full hover:bg-bam-orange-50 transition-colors"
@@ -354,6 +370,8 @@ const ClientList = () => {
                             >
                               <PencilIcon className="w-4 h-4" />
                             </button>
+                            
+                            {/* Delete button */}
                             <button
                               onClick={() => handleDelete(client)}
                               className="text-red-600 hover:text-red-900 p-1 rounded-full hover:bg-red-50 transition-colors"
@@ -392,7 +410,7 @@ const PaymentButton = ({ client, onPayment }) => {
   const [loading, setLoading] = useState(false);
 
   const getAmountOwed = (client) => {
-    const balance = client.financialInfo?.currentBalance || 0;
+    const balance = client.currentBalance || 0; // Fixed: Use client.currentBalance directly instead of client.financialInfo?.currentBalance
     return balance < 0 ? Math.abs(balance) : 0;
   };
 
@@ -406,14 +424,14 @@ const PaymentButton = ({ client, onPayment }) => {
     const amountOwed = getAmountOwed(client);
 
     if (amount > amountOwed) {
-      alert(`Payment amount cannot exceed the amount owed (${amountOwed.toFixed(2)} MAD)`);
+      alert(`Payment amount cannot exceed the amount owed (${amountOwed.toFixed(2)} TND)`); // Fixed: Changed MAD to TND
       return;
     }
 
     setLoading(true);
     try {
       // Use the new recordPayment method
-      const result = await clientService.recordPayment(client._id, {
+      const result = await clientService.recordPayment(client.id, {
         amount,
         paymentMethod,
         notes
@@ -426,9 +444,9 @@ const PaymentButton = ({ client, onPayment }) => {
       onPayment(); // Refresh the client list
       
       if (result.paymentDetails.fullyPaid) {
-        alert(`Payment of ${amount.toFixed(2)} TND recorded successfully!\nClient debt is now fully paid!`); {/* Changed MAD to TND */}
+        alert(`Payment of ${amount.toFixed(2)} TND recorded successfully!\nClient debt is now fully paid!`);
       } else {
-        alert(`Payment of ${amount.toFixed(2)} TND recorded successfully!\nRemaining debt: ${result.paymentDetails.remainingDebt.toFixed(2)} TND`); {/* Changed MAD to TND */}
+        alert(`Payment of ${amount.toFixed(2)} TND recorded successfully!\nRemaining balance: ${result.paymentDetails.remainingBalance.toFixed(2)} TND`); // Fixed: Use remainingBalance instead of remainingDebt
       }
     } catch (error) {
       console.error('Error processing payment:', error);
@@ -440,8 +458,8 @@ const PaymentButton = ({ client, onPayment }) => {
 
   const amountOwed = getAmountOwed(client);
   const displayName = client.type === 'individual' 
-    ? `${client.personalInfo?.firstName || ''} ${client.personalInfo?.lastName || ''}`.trim()
-    : client.companyInfo?.name || 'Company';
+    ? `${client.firstName || ''} ${client.lastName || ''}`.trim() // Fixed: Use client.firstName/lastName directly
+    : client.companyName || `${client.firstName} ${client.lastName}` || 'Company';
 
   return (
     <>
@@ -491,10 +509,10 @@ const PaymentButton = ({ client, onPayment }) => {
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-bam-orange-200 focus:border-bam-orange-500"
                 >
                   <option value="cash">Cash</option>
+                  <option value="virement-bancaire">Virement Bancaire</option>
+                  <option value="kembyela">Kembyela</option>
                   <option value="check">Check</option>
-                  <option value="bank-transfer">Bank Transfer</option>
                   <option value="credit-card">Credit Card</option>
-                  <option value="mobile-payment">Mobile Payment</option>
                 </select>
               </div>
 

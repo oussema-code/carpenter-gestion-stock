@@ -40,12 +40,12 @@ const EditClient = () => {
 
       // Transform client data to match form structure
       const transformedData = {
-        firstName: client.personalInfo?.firstName || '',
-        lastName: client.personalInfo?.lastName || '',
+        firstName: client.firstName || '',
+        lastName: client.lastName || '',
         clientType: client.type || 'individual',
-        city: client.address?.city || '',
-        phone: client.contactInfo?.phone || '',
-        owedAmount: client.financialInfo?.currentBalance ? Math.abs(client.financialInfo.currentBalance).toString() : '0',
+        city: client.city || '',
+        phone: client.phone || '',
+        owedAmount: client.currentBalance ? Math.abs(client.currentBalance).toString() : '0',
         notes: client.notes || ''
       };
 
@@ -63,22 +63,14 @@ const EditClient = () => {
     setSaving(true);
     
     try {
-      // Clean data structure - only what we need
+      // Send flat structure that matches backend expectations
       const clientData = {
         type: formData.clientType,
-        personalInfo: {
-          firstName: formData.firstName,
-          lastName: formData.lastName
-        },
-        contactInfo: {
-          phone: formData.phone
-        },
-        address: {
-          city: formData.city
-        },
-        financialInfo: {
-          currentBalance: -Math.abs(parseFloat(formData.owedAmount) || 0)
-        },
+        firstName: formData.firstName,
+        lastName: formData.lastName,
+        phone: formData.phone,
+        city: formData.city,
+        currentBalance: -Math.abs(parseFloat(formData.owedAmount) || 0), // Negative = client owes money
         notes: formData.notes || ''
       };
 

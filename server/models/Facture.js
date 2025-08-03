@@ -1,227 +1,176 @@
-const mongoose = require('mongoose');
+const { getDB } = require('../config/database');
 
-const factureSchema = new mongoose.Schema({
-  factureId: {
-    type: String,
-    required: [true, 'Please provide facture number'],
-    unique: true,
-    trim: true
-  },
-  // Company info (BAM) - Same as devis
-  companyInfo: {
-    name: {
-      type: String,
-      default: 'BAM',
-      required: true
-    },
-    address: {
-      type: String,
-      default: 'Tunis, Tunisia'
-    },
-    phone: {
-      type: String,
-      default: '+216 98920969/56100055'
-    },
-    email: {
-      type: String,
-      default: 'ste.menuiserie.bam@gmail.com'
-    }
-  },
-  // Client information - CHANGE FROM 'client' to 'clientInfo'
-  clientInfo: {
-    name: {
-      type: String,
-      required: [true, 'Please provide client name'],
-      trim: true
-    },
-    address: {
-      type: String,
-      required: [true, 'Please provide client address'],
-      trim: true
-    },
-    phone: {
-      type: String,
-      required: [true, 'Please provide client phone'],
-      trim: true
-    },
-    email: {
-      type: String,
-      trim: true,
-      lowercase: true
-    }
-  },
-  // Invoice dates
-  dateCreated: {
-    type: Date,
-    default: Date.now
-  },
-  dueDate: {
-    type: Date,
-    required: [true, 'Please provide due date']
-  },
-  // Items array
-  items: [{
-    designation: {
-      type: String,
-      required: [true, 'Please provide item designation'],
-      trim: true
-    },
-    quantity: {
-      type: Number,
-      required: [true, 'Please provide quantity'],
-      min: [0.01, 'Quantity must be greater than 0']
-    },
-    unitPriceHT: {
-      type: Number,
-      required: [true, 'Please provide unit price'],
-      min: [0, 'Unit price cannot be negative']
-    },
-    tvaRate: {
-      type: Number,
-      required: [true, 'Please provide TVA rate'],
-      min: [0, 'TVA rate cannot be negative'],
-      max: [100, 'TVA rate cannot exceed 100%'],
-      default: 19
-    },
-    // Calculated fields
-    totalHT: {
-      type: Number,
-      default: 0
-    },
-    totalTVA: {
-      type: Number,
-      default: 0
-    },
-    totalTTC: {
-      type: Number,
-      default: 0
-    }
-  }],
-  // Calculated totals with FODEC and Droit de Timbre
-  totals: {
-    subtotalHT: {
-      type: Number,
-      default: 0
-    },
-    fodec: {
-      type: Number,
-      default: 0 // 1% of subtotalHT
-    },
-    totalHT: {
-      type: Number,
-      default: 0 // subtotalHT + fodec
-    },
-    droitTimbre: {
-      type: Number,
-      default: 1.0 // Fixed 1 TND
-    },
-    totalTVA: {
-      type: Number,
-      default: 0
-    },
-    totalTTC: {
-      type: Number,
-      default: 0
-    }
-  },
-  // Payment information
-  paymentTerms: {
-    type: String,
-    default: 'Net 30 days'
-  },
-  paymentMethod: {
-    type: String,
-    enum: ['cash', 'check', 'bank-transfer', 'credit-card'],
-    default: 'bank-transfer'
-  },
-  // Additional information
-  notes: {
-    type: String,
-    maxlength: [1000, 'Notes cannot be more than 1000 characters']
-  },
-  conditions: {
-    type: String,
-    default: 'Facture payable selon les termes convenus. Prix en TND. TVA incluse selon la réglementation tunisienne.'
-  },
-  status: {
-    type: String,
-    enum: ['pending', 'paid', 'overdue', 'cancelled'],
-    default: 'pending'
-  },
-  createdBy: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    required: true
-  }
-}, {
-  timestamps: true
-});
-
-// Calculate totals before saving (same logic as Devis)
-factureSchema.pre('save', async function(next) {
-  // Calculate item totals
-  this.items.forEach(item => {
-    const quantity = parseFloat(item.quantity) || 0;
-    const unitPrice = parseFloat(item.unitPriceHT) || 0;
-    const tvaRate = parseFloat(item.tvaRate) || 0;
-    
-    item.totalHT = quantity * unitPrice;
-    item.totalTVA = item.totalHT * (tvaRate / 100);
-    item.totalTTC = item.totalHT + item.totalTVA;
-  });
-  
-  // Calculate overall totals with FODEC and Droit de Timbre
-  this.totals.subtotalHT = this.items.reduce((sum, item) => sum + (item.totalHT || 0), 0);
-  this.totals.fodec = this.totals.subtotalHT * 0.01; // 1% FODEC
-  this.totals.totalHT = this.totals.subtotalHT + this.totals.fodec;
-  this.totals.droitTimbre = 1.0; // Fixed 1 TND
-  this.totals.totalTVA = this.items.reduce((sum, item) => sum + (item.totalTVA || 0), 0);
-  this.totals.totalTTC = this.totals.totalHT + this.totals.droitTimbre + this.totals.totalTVA;
-  
-  next();
-});
-
-// Also run calculations on update
-factureSchema.pre('findOneAndUpdate', function(next) {
-  const update = this.getUpdate();
-  
-  if (update.items) {
-    // Calculate item totals
-    update.items.forEach(item => {
-      const quantity = parseFloat(item.quantity) || 0;
-      const unitPrice = parseFloat(item.unitPriceHT) || 0;
-      const tvaRate = parseFloat(item.tvaRate) || 0;
-      
-      item.totalHT = quantity * unitPrice;
-      item.totalTVA = item.totalHT * (tvaRate / 100);
-      item.totalTTC = item.totalHT + item.totalTVA;
-    });
-    
-    // Calculate overall totals
-    const subtotalHT = update.items.reduce((sum, item) => sum + (item.totalHT || 0), 0);
-    const fodec = subtotalHT * 0.01;
-    const totalHT = subtotalHT + fodec;
-    const droitTimbre = 1.0;
-    const totalTVA = update.items.reduce((sum, item) => sum + (item.totalTVA || 0), 0);
-    const totalTTC = totalHT + droitTimbre + totalTVA;
-    
-    update.totals = {
-      subtotalHT,
-      fodec,
+class Facture {
+  static async create(factureData) {
+    const db = getDB();
+    const {
+      factureId,
+      company_name = 'BAM',
+      company_address = 'Sfax,gremda',
+      company_phone = '+216 98920969/56100055',
+      company_email = 'ste.menuiserie.bam@gmail.com',
+      client_name,
+      client_address = '',
+      client_phone = '',
+      client_email = '',
+      items, // JSON string
       totalHT,
-      droitTimbre,
+      fodec = 0,
+      droitTimbre = 0.6,
       totalTVA,
-      totalTTC
-    };
+      totalTTC,
+      status = 'draft',
+      dueDate,
+      paidDate = null,
+      paymentTerms = 'Net 30 days',
+      notes = '',
+      createdBy
+    } = factureData;
+    
+    try {
+      const stmt = db.prepare(`
+        INSERT INTO factures (
+          factureId, company_name, company_address, company_phone, company_email,
+          client_name, client_address, client_phone, client_email,
+          items, totalHT, fodec, droitTimbre, totalTVA, totalTTC,
+          status, dueDate, paidDate, paymentTerms, notes, createdBy
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      
+      const result = stmt.run(
+        factureId, company_name, company_address, company_phone, company_email,
+        client_name, client_address, client_phone, client_email,
+        JSON.stringify(items), totalHT, fodec, droitTimbre, totalTVA, totalTTC,
+        status, dueDate, paidDate, paymentTerms, notes, createdBy
+      );
+      
+      return this.findById(result.lastInsertRowid);
+    } catch (error) {
+      if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+        throw new Error('Facture with this ID already exists');
+      }
+      throw error;
+    }
   }
   
-  next();
-});
+  static async findAll(options = {}) {
+    const db = getDB();
+    const { page = 1, limit = 10, status, search } = options;
+    const offset = (page - 1) * limit;
+    
+    let query = 'SELECT * FROM factures WHERE 1=1';
+    let params = [];
+    
+    if (status) {
+      query += ' AND status = ?';
+      params.push(status);
+    }
+    
+    if (search) {
+      query += ' AND (factureId LIKE ? OR client_name LIKE ?)';
+      const searchPattern = `%${search}%`;
+      params.push(searchPattern, searchPattern);
+    }
+    
+    query += ' ORDER BY createdAt DESC LIMIT ? OFFSET ?';
+    params.push(limit, offset);
+    
+    const stmt = db.prepare(query);
+    const results = stmt.all(...params);
+    
+    // Parse items JSON for each result
+    return results.map(facture => ({
+      ...facture,
+      items: JSON.parse(facture.items || '[]')
+    }));
+  }
+  
+  static async findById(id) {
+    const db = getDB();
+    const stmt = db.prepare('SELECT * FROM factures WHERE id = ?');
+    const result = stmt.get(id);
+    
+    if (result) {
+      result.items = JSON.parse(result.items || '[]');
+    }
+    
+    return result;
+  }
+  
+  static async findOne(conditions) {
+    const db = getDB();
+    const { factureId } = conditions;
+    
+    if (factureId) {
+      const stmt = db.prepare('SELECT * FROM factures WHERE factureId = ?');
+      const result = stmt.get(factureId);
+      
+      if (result) {
+        result.items = JSON.parse(result.items || '[]');
+      }
+      
+      return result;
+    }
+    
+    return null;
+  }
+  
+  static async update(id, updateData) {
+    const db = getDB();
+    
+    // Handle items serialization
+    if (updateData.items) {
+      updateData.items = JSON.stringify(updateData.items);
+    }
+    
+    const fields = Object.keys(updateData);
+    const values = Object.values(updateData);
+    
+    const setClause = fields.map(field => `${field} = ?`).join(', ');
+    const query = `UPDATE factures SET ${setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ?`;
+    
+    const stmt = db.prepare(query);
+    stmt.run(...values, id);
+    
+    return this.findById(id);
+  }
+  
+  static async findByIdAndUpdate(id, updateData, options = {}) {
+    return this.update(id, updateData);
+  }
+  
+  static async findByIdAndDelete(id) {
+    const db = getDB();
+    const stmt = db.prepare('DELETE FROM factures WHERE id = ?');
+    stmt.run(id);
+  }
+  
+  static async delete(id) {
+    return this.findByIdAndDelete(id);
+  }
+  
+  static async count(options = {}) {
+    const db = getDB();
+    const { status, search } = options;
+    
+    let query = 'SELECT COUNT(*) as count FROM factures WHERE 1=1';
+    let params = [];
+    
+    if (status) {
+      query += ' AND status = ?';
+      params.push(status);
+    }
+    
+    if (search) {
+      query += ' AND (factureId LIKE ? OR client_name LIKE ?)';
+      const searchPattern = `%${search}%`;
+      params.push(searchPattern, searchPattern);
+    }
+    
+    const stmt = db.prepare(query);
+    const result = stmt.get(...params);
+    return result.count;
+  }
+}
 
-// Index for better performance
-factureSchema.index({ factureId: 1 });
-factureSchema.index({ status: 1 });
-factureSchema.index({ createdBy: 1 });
-factureSchema.index({ 'clientInfo.name': 1 });
-
-module.exports = mongoose.model('Facture', factureSchema);
+module.exports = Facture;

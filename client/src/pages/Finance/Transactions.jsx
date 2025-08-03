@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import DashboardLayout from '../../layouts/DashboardLayout';
-import { financeService } from '../../services/financeService';
+import financeService from '../../services/financeService';
 import { formatTND } from '../../utils/formatCurrency';
 import { 
   DocumentTextIcon, 
@@ -19,6 +20,8 @@ const Transactions = () => {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const navigate = useNavigate();
 
   useEffect(() => {
     fetchTransactions();
@@ -27,17 +30,19 @@ const Transactions = () => {
   useEffect(() => {
     // Auto-apply filters when they change
     fetchTransactions();
-  }, [typeFilter]);
+  }, [typeFilter, selectedYear]);
 
   const fetchTransactions = async () => {
     try {
       setLoading(true);
       const response = await financeService.getAllTransactions({
-        type: typeFilter !== 'all' ? typeFilter : undefined
+        type: typeFilter !== 'all' ? typeFilter : undefined,
+        year: selectedYear
       });
       
       const transactionData = response.transactions || response || [];
       setTransactions(transactionData);
+      console.log(`Fetched ${transactionData.length} transactions for year ${selectedYear}`);
     } catch (error) {
       console.error('Error fetching transactions:', error);
       setTransactions([]);
@@ -45,16 +50,18 @@ const Transactions = () => {
       setLoading(false);
     }
   };
+  
 
   const handleEdit = (transaction) => {
     console.log('Edit transaction:', transaction);
-    // TODO: Implement edit functionality
+    // Navigate to edit page
+    navigate(`/finance/transactions/edit/${transaction.id}`);
   };
 
   const handleDelete = async (transaction) => {
     if (window.confirm('Are you sure you want to delete this transaction?')) {
       try {
-        await financeService.deleteTransaction(transaction._id);
+        await financeService.deleteTransaction(transaction.id);
         fetchTransactions();
         alert('Transaction deleted successfully!');
       } catch (error) {
@@ -75,21 +82,12 @@ const Transactions = () => {
     window.location.href = '/finance/factures';  // ← Change to 'factures' (plural)
   };
 
-  // Filter transactions based on search term
-  const filteredTransactions = transactions.filter(transaction => {
-    const searchMatch = searchTerm === '' || 
-      transaction.description?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      transaction.transactionId?.toLowerCase().includes(searchTerm.toLowerCase());
-    
-    return searchMatch;
-  });
-
-  // Calculate totals
-  const totalIncome = filteredTransactions
+  // Calculate totals from the FETCHED transactions (already year-filtered)
+  const totalIncome = transactions  // Use 'transactions' not 'filteredTransactions'
     .filter(t => t.type === 'income')
     .reduce((sum, t) => sum + (t.amount || 0), 0);
   
-  const totalExpense = filteredTransactions
+  const totalExpense = transactions  // Use 'transactions' not 'filteredTransactions'
     .filter(t => t.type === 'expense')
     .reduce((sum, t) => sum + (t.amount || 0), 0);
 
@@ -113,6 +111,15 @@ const Transactions = () => {
       ? 'text-green-600' 
       : 'text-red-600';
   };
+
+  // Filter transactions based on search term
+  const filteredTransactions = transactions.filter(transaction => {
+    const searchMatch = searchTerm === '' || 
+      transaction.description?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      transaction.transactionId?.toLowerCase().includes(searchTerm.toLowerCase());
+    
+    return searchMatch;
+  });
 
   if (loading) {
     return (
@@ -224,6 +231,19 @@ const Transactions = () => {
               </div>
             </div>
 
+            {/* Year Selector */}
+            <div className="w-full sm:w-32">
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(parseInt(e.target.value))}
+                className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-bam-orange-200 focus:border-bam-orange-500 text-gray-900 bg-white"
+              >
+                {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map(year => (
+                  <option key={year} value={year}>{year}</option>
+                ))}
+              </select>
+            </div>
+
             {/* Type Filter */}
             <div className="w-full sm:w-56">
               <select
@@ -280,11 +300,11 @@ const Transactions = () => {
                   </tr>
                 ) : (
                   filteredTransactions.map((transaction) => (
-                    <tr key={transaction._id} className="hover:bg-gray-50 transition-colors">
+                    <tr key={transaction.id} className="hover:bg-gray-50 transition-colors">
                       <td className="px-6 py-4">
                         <div>
                           <div className="text-sm font-semibold text-gray-900">
-                            {transaction.transactionId || `ID: ${transaction._id?.slice(-8)}`}
+                            {transaction.transactionId || `ID: ${transaction.id?.slice(-8)}`}
                           </div>
                           <div className="text-sm text-gray-600 mt-1 max-w-xs">
                             {transaction.description}

@@ -1,6 +1,5 @@
-const User = require('../models/User');;
+const User = require('../models/User');
 const { generateToken } = require('../middleware/auth');
-const bcrypt = require('bcryptjs');
 
 // @desc    Register user
 // @route   POST /api/auth/register
@@ -9,14 +8,6 @@ const register = async (req, res) => {
   try {
     const { username, name, email, password, role } = req.body;
 
-    // Check if user exists
-    const userExists = await User.findOne({ email });
-
-    if (userExists) {
-      return res.status(400).json({ message: 'User already exists' });
-    }
-
-    // Create user
     const user = await User.create({
       username,
       name,
@@ -25,57 +16,51 @@ const register = async (req, res) => {
       role: role || 'employee'
     });
 
-    if (user) {
-      res.status(201).json({
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        token: generateToken(user._id)
-      });
-    } else {
-      res.status(400).json({ message: 'Invalid user data' });
-    }
+    res.status(201).json({
+      _id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      token: generateToken(user.id)
+    });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error('Registration error:', error);
+    res.status(400).json({ message: error.message });
   }
 };
 
-// @desc    Auth user & get token
+// @desc    Login user
 // @route   POST /api/auth/login
 // @access  Public
 const login = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    console.log('Login attempt for:', email);
-
-    // Check for user email
-    const user = await User.findOne({ email }).select('+password');
+    // Find user by email
+    const user = await User.findByEmail(email);
 
     if (!user) {
-      console.log('User not found:', email);
-      return res.status(401).json({ message: 'Invalid credentials' });
+      return res.status(401).json({ message: 'Invalid email or password' });
     }
 
-    console.log('User found, checking password...');
-    
     // Check password
-    const isPasswordMatch = await user.matchPassword(password);
-    
-    if (!isPasswordMatch) {
-      console.log('Password does not match');
-      return res.status(401).json({ message: 'Invalid credentials' });
+    const isMatch = await User.comparePassword(password, user.password);
+
+    if (!isMatch) {
+      return res.status(401).json({ message: 'Invalid email or password' });
     }
+
+    // Update last login
+    await User.updateLastLogin(user.id);
 
     console.log('Login successful for:', email);
 
     res.json({
-      _id: user._id,
+      _id: user.id,
       name: user.name,
       email: user.email,
       role: user.role,
-      token: generateToken(user._id)
+      token: generateToken(user.id)
     });
   } catch (error) {
     console.error('Login error:', error);
@@ -88,7 +73,7 @@ const login = async (req, res) => {
 // @access  Private
 const getMe = async (req, res) => {
   try {
-    const user = await User.findById(req.user._id);
+    const user = await User.findById(req.user.id);
     res.json(user);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -100,26 +85,15 @@ const getMe = async (req, res) => {
 // @access  Private
 const updateProfile = async (req, res) => {
   try {
-    const user = await User.findById(req.user._id);
+    const updatedUser = await User.update(req.user.id, req.body);
 
-    if (user) {
-      user.name = req.body.name || user.name;
-      user.email = req.body.email || user.email;
-      user.avatar = req.body.avatar || user.avatar;
-
-      const updatedUser = await user.save();
-
-      res.json({
-        _id: updatedUser._id,
-        name: updatedUser.name,
-        email: updatedUser.email,
-        role: updatedUser.role,
-        avatar: updatedUser.avatar,
-        token: generateToken(updatedUser._id)
-      });
-    } else {
-      res.status(404).json({ message: 'User not found' });
-    }
+    res.json({
+      _id: updatedUser.id,
+      name: updatedUser.name,
+      email: updatedUser.email,
+      role: updatedUser.role,
+      token: generateToken(updatedUser.id)
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -132,14 +106,18 @@ const updatePassword = async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
 
-    const user = await User.findById(req.user._id).select('+password');
+    const user = await User.findById(req.user.id);
+    
+    // Get user with password
+    const userWithPassword = await User.findByEmail(user.email);
 
-    if (!(await user.matchPassword(currentPassword))) {
+    const isMatch = await User.comparePassword(currentPassword, userWithPassword.password);
+    
+    if (!isMatch) {
       return res.status(401).json({ message: 'Current password is incorrect' });
     }
 
-    user.password = newPassword;
-    await user.save();
+    await User.updatePassword(req.user.id, newPassword);
 
     res.json({ message: 'Password updated successfully' });
   } catch (error) {

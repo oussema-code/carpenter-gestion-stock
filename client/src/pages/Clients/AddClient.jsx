@@ -28,23 +28,15 @@ const AddClient = () => {
     setLoading(true);
     
     try {
-      // Clean data structure - only what we need
+      // Send flat structure that matches backend expectations
       const clientData = {
         clientId: generateClientId(),
         type: formData.clientType,
-        personalInfo: {
-          firstName: formData.firstName,
-          lastName: formData.lastName
-        },
-        contactInfo: {
-          phone: formData.phone
-        },
-        address: {
-          city: formData.city
-        },
-        financialInfo: {
-          currentBalance: -Math.abs(parseFloat(formData.owedAmount) || 0)
-        },
+        firstName: formData.firstName,
+        lastName: formData.lastName,
+        phone: formData.phone,
+        city: formData.city,
+        currentBalance: -Math.abs(parseFloat(formData.owedAmount) || 0), // Negative = client owes money
         notes: formData.notes || '',
         status: 'active'
       };

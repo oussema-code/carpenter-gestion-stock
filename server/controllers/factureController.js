@@ -1,119 +1,142 @@
 const Facture = require('../models/Facture');
 const Transaction = require('../models/Transaction');
+const User = require('../models/User');
 const ExcelJS = require('exceljs');
 const path = require('path');
 const fs = require('fs');
 
-// Helper function to convert number to French text (same as Devis)
+// Helper function to convert number to French text
 const convertNumberToFrench = (number) => {
-  const ones = [
-    '', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf',
-    'dix', 'onze', 'douze', 'treize', 'quatorze', 'quinze', 'seize', 'dix-sept', 'dix-huit', 'dix-neuf'
-  ];
+  if (number === 0) return 'zéro';
   
-  const tens = [
-    '', '', 'vingt', 'trente', 'quarante', 'cinquante', 'soixante', 'soixante', 'quatre-vingt', 'quatre-vingt'
-  ];
+  const ones = ['', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf'];
+  const teens = ['dix', 'onze', 'douze', 'treize', 'quatorze', 'quinze', 'seize', 'dix-sept', 'dix-huit', 'dix-neuf'];
+  const tens = ['', '', 'vingt', 'trente', 'quarante', 'cinquante', 'soixante', 'soixante', 'quatre-vingt', 'quatre-vingt'];
   
-  const convertUnits = (n) => {
-    if (n < 20) return ones[n];
-    if (n < 100) {
-      const ten = Math.floor(n / 10);
-      const unit = n % 10;
-      
-      if (ten === 7) return 'soixante-' + ones[10 + unit];
-      if (ten === 9) return 'quatre-vingt-' + ones[10 + unit];
-      if (ten === 8 && unit === 0) return 'quatre-vingts';
-      
-      return tens[ten] + (unit ? '-' + ones[unit] : '');
-    }
-    return '';
-  };
-  
-  const convertHundreds = (n) => {
-    if (n === 0) return '';
-    
-    const hundreds = Math.floor(n / 100);
-    const remainder = n % 100;
-    
+  const convertHundreds = (num) => {
     let result = '';
-    if (hundreds === 1) {
-      result = 'cent';
-    } else if (hundreds > 1) {
-      result = ones[hundreds] + ' cent';
-    }
+    const hundreds = Math.floor(num / 100);
+    const remainder = num % 100;
     
-    if (hundreds > 1 && remainder === 0) result += 's';
+    if (hundreds > 0) {
+      if (hundreds === 1) {
+        result += 'cent';
+      } else {
+        result += ones[hundreds] + ' cent';
+      }
+      if (hundreds > 1 && remainder === 0) {
+        result += 's';
+      }
+    }
     
     if (remainder > 0) {
       if (result) result += ' ';
-      result += convertUnits(remainder);
+      
+      if (remainder < 10) {
+        result += ones[remainder];
+      } else if (remainder < 20) {
+        result += teens[remainder - 10];
+      } else {
+        const tensDigit = Math.floor(remainder / 10);
+        const onesDigit = remainder % 10;
+        
+        if (tensDigit === 7) {
+          result += 'soixante';
+          if (onesDigit === 0) {
+            result += '-dix';
+          } else if (onesDigit === 1) {
+            result += ' et onze';
+          } else {
+            result += '-' + teens[onesDigit - 1];
+          }
+        } else if (tensDigit === 9) {
+          result += 'quatre-vingt';
+          if (onesDigit === 0) {
+            result += '-dix';
+          } else if (onesDigit === 1) {
+            result += '-onze';
+          } else {
+            result += '-' + teens[onesDigit - 1];
+          }
+        } else {
+          result += tens[tensDigit];
+          if (tensDigit === 8 && onesDigit === 0) {
+            result += 's';
+          }
+          if (onesDigit > 0) {
+            if (onesDigit === 1 && (tensDigit === 2 || tensDigit === 3 || tensDigit === 4 || tensDigit === 5 || tensDigit === 6)) {
+              result += ' et un';
+            } else {
+              result += '-' + ones[onesDigit];
+            }
+          }
+        }
+      }
     }
     
     return result;
   };
   
-  if (number === 0) return 'zéro';
+  const convertThousands = (num) => {
+    if (num === 0) return '';
+    if (num === 1) return 'mille';
+    return convertHundreds(num) + ' mille';
+  };
   
-  // Split into integer and decimal parts
-  const parts = number.toString().split('.');
-  const integerPart = parseInt(parts[0]);
-  const decimalPart = parts[1] ? parseInt(parts[1].padEnd(3, '0').substring(0, 3)) : 0;
+  const convertMillions = (num) => {
+    if (num === 0) return '';
+    if (num === 1) return 'un million';
+    return convertHundreds(num) + ' millions';
+  };
   
   let result = '';
+  const integerPart = Math.floor(Math.abs(number));
+  const decimalPart = Math.round((Math.abs(number) - integerPart) * 1000);
   
-  // Convert integer part
-  if (integerPart === 0) {
-    result = 'zéro';
-  } else if (integerPart < 1000) {
-    result = convertHundreds(integerPart);
-  } else if (integerPart < 1000000) {
-    const thousands = Math.floor(integerPart / 1000);
-    const remainder = integerPart % 1000;
-    
-    if (thousands === 1) {
-      result = 'mille';
-    } else {
-      result = convertHundreds(thousands) + ' mille';
+  if (integerPart >= 1000000) {
+    const millions = Math.floor(integerPart / 1000000);
+    result += convertMillions(millions);
+    const remainder = integerPart % 1000000;
+    if (remainder > 0) {
+      result += ' ';
+      if (remainder >= 1000) {
+        const thousands = Math.floor(remainder / 1000);
+        result += convertThousands(thousands);
+        const finalRemainder = remainder % 1000;
+        if (finalRemainder > 0) {
+          result += ' ' + convertHundreds(finalRemainder);
+        }
+      } else {
+        result += convertHundreds(remainder);
+      }
     }
-    
+  } else if (integerPart >= 1000) {
+    const thousands = Math.floor(integerPart / 1000);
+    result += convertThousands(thousands);
+    const remainder = integerPart % 1000;
     if (remainder > 0) {
       result += ' ' + convertHundreds(remainder);
     }
   } else {
-    const millions = Math.floor(integerPart / 1000000);
-    const remainder = integerPart % 1000000;
-    
-    if (millions === 1) {
-      result = 'un million';
-    } else {
-      result = convertHundreds(millions) + ' millions';
-    }
-    
-    if (remainder >= 1000) {
-      const thousands = Math.floor(remainder / 1000);
-      const finalRemainder = remainder % 1000;
-      
-      if (thousands === 1) {
-        result += ' mille';
-      } else {
-        result += ' ' + convertHundreds(thousands) + ' mille';
-      }
-      
-      if (finalRemainder > 0) {
-        result += ' ' + convertHundreds(finalRemainder);
-      }
-    } else if (remainder > 0) {
-      result += ' ' + convertHundreds(remainder);
-    }
+    result = convertHundreds(integerPart);
   }
   
-  // Add "Dinars"
-  result += ' Dinars';
+  // Add currency
+  if (integerPart === 1) {
+    result += ' dinar';
+  } else {
+    result += ' dinars';
+  }
   
-  // Convert decimal part (millimes)
+  // Add decimal part (millimes)
   if (decimalPart > 0) {
-    result += ' ' + convertHundreds(decimalPart) + ' millimes';
+    result += ' ';
+    result += convertHundreds(decimalPart);
+    if (decimalPart === 1) {
+      result += ' millime';
+    } else {
+      result += ' millimes';
+    }
   }
   
   return result.charAt(0).toUpperCase() + result.slice(1);
@@ -121,9 +144,9 @@ const convertNumberToFrench = (number) => {
 
 // Helper function for transaction ID generation
 const generateTransactionId = () => {
-  const timestamp = Date.now().toString();
-  const random = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
-  return `TXN-${timestamp}-${random}`;
+  const timestamp = Date.now().toString(36);
+  const randomStr = Math.random().toString(36).substring(2, 8);
+  return `TXN-${timestamp}-${randomStr}`.toUpperCase();
 };
 
 // @desc    Get all factures
@@ -131,24 +154,29 @@ const generateTransactionId = () => {
 // @access  Private
 const getAllFactures = async (req, res) => {
   try {
-    const { status, page = 1, limit = 10 } = req.query;
+    const { status, page = 1, limit = 10, search } = req.query;
     
-    let query = {};
-    if (status && status !== 'all') {
-      query.status = status;
-    }
+    const options = { page: parseInt(page), limit: parseInt(limit) };
+    if (status && status !== 'all') options.status = status;
+    if (search) options.search = search;
 
-    const facturesList = await Facture.find(query)
-      .populate('createdBy', 'name email')
-      .sort({ createdAt: -1 })
-      .limit(limit * 1)
-      .skip((page - 1) * limit);
+    const facturesList = await Facture.findAll(options);
+    const total = await Facture.count(options);
 
-    const total = await Facture.countDocuments(query);
+    // Get user info for each facture
+    const facturesWithUsers = await Promise.all(
+      facturesList.map(async (facture) => {
+        const user = await User.findById(facture.createdBy);
+        return {
+          ...facture,
+          createdBy: user ? { id: user.id, name: user.name, email: user.email } : null
+        };
+      })
+    );
 
     res.json({
-      factures: facturesList,
-      currentPage: page,
+      factures: facturesWithUsers,
+      currentPage: parseInt(page),
       totalPages: Math.ceil(total / limit),
       totalItems: total
     });
@@ -163,12 +191,15 @@ const getAllFactures = async (req, res) => {
 // @access  Private
 const getFacture = async (req, res) => {
   try {
-    const facture = await Facture.findById(req.params.id)
-      .populate('createdBy', 'name email');
+    const facture = await Facture.findById(req.params.id);
     
     if (!facture) {
       return res.status(404).json({ message: 'Facture not found' });
     }
+
+    // Get user info
+    const user = await User.findById(facture.createdBy);
+    facture.createdBy = user ? { id: user.id, name: user.name, email: user.email } : null;
 
     res.json(facture);
   } catch (error) {
@@ -183,7 +214,7 @@ const getFacture = async (req, res) => {
 const createFacture = async (req, res) => {
   try {
     // Validate required fields
-    const { factureId, clientInfo, dueDate, items } = req.body;
+    const { factureId, client_name, client_address, dueDate, items } = req.body;
     
     // Validate factureId
     if (!factureId || !factureId.trim()) {
@@ -200,10 +231,10 @@ const createFacture = async (req, res) => {
       });
     }
     
-    // Validate clientInfo (not client)
-    if (!clientInfo || !clientInfo.name || !clientInfo.address || !clientInfo.phone) {
+    // Validate client info
+    if (!client_name || !client_address) {
       return res.status(400).json({ 
-        message: 'Client information is required (name, address, phone)' 
+        message: 'Client information is required (name and address)' 
       });
     }
     
@@ -237,41 +268,34 @@ const createFacture = async (req, res) => {
           message: `Item ${i + 1}: Valid unit price is required` 
         });
       }
-      if (item.tvaRate === undefined || item.tvaRate < 0 || item.tvaRate > 100) {
-        return res.status(400).json({ 
-          message: `Item ${i + 1}: Valid TVA rate (0-100%) is required` 
-        });
-      }
     }
 
     const factureData = {
       ...req.body,
       factureId: factureId.trim(),
-      createdBy: req.user._id
+      createdBy: req.user.id
     };
 
     const facture = await Facture.create(factureData);
 
     // Calculate total amount for transaction
-    const totalAmount = facture.totals.totalTTC;
+    const totalAmount = facture.totalTTC || 0;
 
-    // CREATE TRANSACTION - REMOVE the 'client' field if it exists
+    // Create transaction
     const transactionData = {
       transactionId: generateTransactionId(),
       type: 'income',
       category: 'Sales',
-      description: `Facture ${facture.factureId} - ${facture.clientInfo.name}`,
+      description: `Facture ${facture.factureId} - ${facture.client_name}`,
       amount: totalAmount,
       currency: 'TND',
-      date: new Date(),
-      paymentMethod: facture.paymentMethod || 'bank-transfer',
+      date: new Date().toISOString().split('T')[0],
+      paymentMethod: 'bank-transfer',
       status: 'pending',
-      createdBy: req.user._id,
-      notes: `Invoice created for client ${facture.clientInfo.name}. Due date: ${new Date(facture.dueDate).toLocaleDateString()}`
-      // REMOVE this line if it exists: client: facture.clientInfo._id,
+      createdBy: req.user.id,
+      notes: `Invoice created for client ${facture.client_name}. Due date: ${new Date(facture.dueDate).toLocaleDateString()}`
     };
 
-    // Only create transaction if Transaction model exists
     let transaction = null;
     try {
       transaction = await Transaction.create(transactionData);
@@ -279,33 +303,17 @@ const createFacture = async (req, res) => {
       console.warn('Transaction creation failed, continuing without transaction:', transactionError.message);
     }
 
-    const populatedFacture = await Facture.findById(facture._id)
-      .populate('createdBy', 'name email');
+    // Get user info for response
+    const user = await User.findById(facture.createdBy);
+    facture.createdBy = user ? { id: user.id, name: user.name, email: user.email } : null;
 
     res.status(201).json({
-      ...populatedFacture.toObject(),
+      ...facture,
       transaction: transaction,
       message: 'Facture created successfully'
     });
   } catch (error) {
     console.error('Error creating facture:', error);
-    console.error('Full error object:', error); // Add this for debugging
-    
-    // Handle validation errors more gracefully
-    if (error.name === 'ValidationError') {
-      const errorMessages = Object.values(error.errors).map(err => err.message);
-      return res.status(400).json({ 
-        message: 'Validation failed: ' + errorMessages.join(', ') 
-      });
-    }
-
-    // Handle duplicate key error
-    if (error.code === 11000 && error.keyPattern?.factureId) {
-      return res.status(400).json({ 
-        message: 'Facture number already exists. Please choose a different number.' 
-      });
-    }
-    
     res.status(400).json({ message: error.message });
   }
 };
@@ -323,46 +331,27 @@ const updateFacture = async (req, res) => {
 
     // If factureId is being updated, check for duplicates
     if (req.body.factureId && req.body.factureId.trim() !== facture.factureId) {
-      const existingFacture = await Facture.findOne({ 
-        factureId: req.body.factureId.trim(),
-        _id: { $ne: req.params.id } // Exclude current facture
-      });
+      const existingFacture = await Facture.findOne({ factureId: req.body.factureId.trim() });
       
-      if (existingFacture) {
+      if (existingFacture && existingFacture.id !== parseInt(req.params.id)) {
         return res.status(400).json({ 
           message: 'Facture number already exists. Please choose a different number.' 
         });
       }
     }
 
-    const updatedFacture = await Facture.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      { new: true, runValidators: true }
-    ).populate('createdBy', 'name email');
+    const updatedFacture = await Facture.update(req.params.id, req.body);
+    
+    // Get user info
+    const user = await User.findById(updatedFacture.createdBy);
+    updatedFacture.createdBy = user ? { id: user.id, name: user.name, email: user.email } : null;
 
     res.json({
-      ...updatedFacture.toObject(),
+      ...updatedFacture,
       message: 'Facture updated successfully'
     });
   } catch (error) {
     console.error('Error updating facture:', error);
-    
-    // Handle validation errors
-    if (error.name === 'ValidationError') {
-      const errorMessages = Object.values(error.errors).map(err => err.message);
-      return res.status(400).json({ 
-        message: 'Validation failed: ' + errorMessages.join(', ') 
-      });
-    }
-
-    // Handle duplicate key error
-    if (error.code === 11000 && error.keyPattern?.factureId) {
-      return res.status(400).json({ 
-        message: 'Facture number already exists. Please choose a different number.' 
-      });
-    }
-    
     res.status(400).json({ message: error.message });
   }
 };
@@ -378,8 +367,7 @@ const deleteFacture = async (req, res) => {
       return res.status(404).json({ message: 'Facture not found' });
     }
 
-    await Facture.findByIdAndDelete(req.params.id);
-    
+    await Facture.delete(req.params.id);
     res.json({ message: 'Facture deleted successfully' });
   } catch (error) {
     console.error('Error deleting facture:', error);
@@ -394,33 +382,31 @@ const updateFactureStatus = async (req, res) => {
   try {
     const { status } = req.query;
     
-    if (!['pending', 'paid', 'overdue', 'cancelled'].includes(status)) {
+    if (!['draft', 'sent', 'paid', 'overdue', 'cancelled'].includes(status)) {
       return res.status(400).json({ message: 'Invalid status' });
     }
 
-    const facture = await Facture.findByIdAndUpdate(
-      req.params.id,
-      { status },
-      { new: true, runValidators: true }
-    ).populate('createdBy', 'name email');
+    const updatedFacture = await Facture.update(req.params.id, { status });
 
-    if (!facture) {
+    if (!updatedFacture) {
       return res.status(404).json({ message: 'Facture not found' });
     }
 
     // If marked as paid, update related transaction
     if (status === 'paid') {
-      await Transaction.findOneAndUpdate(
-        { 
-          description: { $regex: `Facture ${facture.factureId}` },
-          type: 'income'
-        },
-        { status: 'completed' }
-      );
+      const { getDB } = require('../config/database');
+      const db = getDB();
+      
+      const updateTransactionStmt = db.prepare(`
+        UPDATE transactions 
+        SET status = 'completed' 
+        WHERE description LIKE ? AND type = 'income'
+      `);
+      updateTransactionStmt.run(`%Facture ${updatedFacture.factureId}%`);
     }
 
     res.json({
-      ...facture.toObject(),
+      ...updatedFacture,
       message: `Facture status updated to ${status}`
     });
   } catch (error) {
@@ -429,13 +415,10 @@ const updateFactureStatus = async (req, res) => {
   }
 };
 
-// @desc    Export facture to Excel
-// @route   GET /api/factures/:id/export
-// @access  Private
+// @desc    Export facture to Excel (keep existing implementation)
 const exportFactureToExcel = async (req, res) => {
   try {
-    const facture = await Facture.findById(req.params.id)
-      .populate('createdBy', 'name email');
+    const facture = await Facture.findById(req.params.id);
     
     if (!facture) {
       return res.status(404).json({ message: 'Facture not found' });
@@ -458,7 +441,7 @@ const exportFactureToExcel = async (req, res) => {
     ];
 
     // Add BAM Logo
-    const logoPath = path.join(__dirname, '../../client/public/images/bam-logo.png');
+    const logoPath = path.join(__dirname, '../../client/public/images/bam-logo.png'); // CORRECTED PATH
     
     if (fs.existsSync(logoPath)) {
       try {
@@ -472,10 +455,39 @@ const exportFactureToExcel = async (req, res) => {
           ext: { width: 80, height: 60 }
         });
         
-        console.log('Logo added successfully');
+        console.log('Facture logo added successfully');
       } catch (logoError) {
-        console.warn('Could not add logo:', logoError.message);
+        console.warn('Could not add facture logo:', logoError.message);
+        // Try alternative paths
+        const altPaths = [
+          path.join(__dirname, '../../client/public/images/bam-logo.png'),
+          path.join(__dirname, '../../../client/public/images/bam-logo.png'),
+          path.join(process.cwd(), 'client/public/images/bam-logo.png')
+        ];
+        
+        for (const altPath of altPaths) {
+          if (fs.existsSync(altPath)) {
+            try {
+              const altLogoImageId = workbook.addImage({
+                filename: altPath,
+                extension: 'png',
+              });
+              
+              worksheet.addImage(altLogoImageId, {
+                tl: { col: 0, row: 0 },
+                ext: { width: 80, height: 60 }
+              });
+              
+              console.log('Facture logo added from alternative path:', altPath);
+              break;
+            } catch (altError) {
+              console.warn('Alternative logo path failed:', altPath, altError.message);
+            }
+          }
+        }
       }
+    } else {
+      console.warn('Facture logo file not found at:', logoPath);
     }
 
     // Company Header
@@ -483,19 +495,32 @@ const exportFactureToExcel = async (req, res) => {
     worksheet.getCell('B1').value = 'BAM - Société de Menuiserie\nTél: 98920969/56100055 | Email: ste.menuiserie.bam@gmail.com | Tunis, Tunisia';
     worksheet.getCell('B1').font = { size: 12, bold: true, color: { argb: 'FF1F4E79' } };
     worksheet.getCell('B1').alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-    worksheet.getCell('B1').fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FFF0F8FF' }
-    };
+
+    // OUTER RECTANGLE: A4 to H13 - Border around the entire information section
+    for (let row = 4; row <= 13; row++) {
+      for (let col = 1; col <= 8; col++) {
+        const cell = worksheet.getCell(row, col);
+        
+        // Add border only to the outer edges of the rectangle
+        const border = {};
+        if (row === 4) border.top = { style: 'medium', color: { argb: 'FF000000' } };
+        if (row === 13) border.bottom = { style: 'medium', color: { argb: 'FF000000' } };
+        if (col === 1) border.left = { style: 'medium', color: { argb: 'FF000000' } };
+        if (col === 8) border.right = { style: 'medium', color: { argb: 'FF000000' } };
+        
+        if (Object.keys(border).length > 0) {
+          cell.border = { ...cell.border, ...border };
+        }
+      }
+    }
 
     // Add row heights
     worksheet.getRow(1).height = 25;
     worksheet.getRow(2).height = 25;
     worksheet.getRow(3).height = 25;
 
-    // Document title
-    worksheet.mergeCells('A5:H5');
+    // Document title (inside the rectangle)
+    worksheet.mergeCells('A5:G5');
     worksheet.getCell('A5').value = 'FACTURE';
     worksheet.getCell('A5').font = { size: 20, bold: true, color: { argb: 'FF1F4E79' } };
     worksheet.getCell('A5').alignment = { horizontal: 'center' };
@@ -506,7 +531,7 @@ const exportFactureToExcel = async (req, res) => {
     // RECTANGLE 1: Facture info (A7:B8) - COMPACT
     worksheet.getCell('A7').value = `Facture N° ${factureNumber}`;
     worksheet.getCell('A7').font = { bold: true };
-    worksheet.getCell('A8').value = `Échéance ${new Date(facture.dueDate).toLocaleDateString('fr-FR')}`;
+    worksheet.getCell('A8').value = `Facture valide 2 mois`;
     worksheet.getCell('A8').font = { bold: true };
 
     // Add rectangle border around facture info (A7:B8)
@@ -529,7 +554,8 @@ const exportFactureToExcel = async (req, res) => {
     }
     
     // RECTANGLE 2: Date, T.V.A and RIB info (F7:G9) - COMPACT
-    worksheet.getCell('F7').value = `Date: ${facture.dateCreated.toLocaleDateString('fr-FR')}`;
+    const createdDate = facture.createdAt || facture.dateCreated || new Date();
+    worksheet.getCell('F7').value = `Date: ${new Date(createdDate).toLocaleDateString('fr-FR')}`;
     worksheet.getCell('F7').font = { bold: true };
     worksheet.getCell('F8').value = 'T.V.A: 1734057 FAM 000';
     worksheet.getCell('F8').font = { bold: true, size: 9 };
@@ -555,23 +581,18 @@ const exportFactureToExcel = async (req, res) => {
       }
     }
 
-    // RECTANGLE 3: Client Information (A11:B14) - MORE COMPACT
-    worksheet.getCell('A11').value = 'Client:';
-    worksheet.getCell('A11').font = { bold: true };
-    worksheet.getCell('A12').value = facture.clientInfo.name;
-    worksheet.getCell('A13').value = facture.clientInfo.address;
-    worksheet.getCell('A14').value = `Tél: ${facture.clientInfo.phone}`;
-    if (facture.clientInfo.email) {
-      worksheet.getCell('B14').value = `Email: ${facture.clientInfo.email}`;
-    }
+    // RECTANGLE 3: Client Information (A11:B12) - More compact format
+    worksheet.getCell('A11').value = `Client: ${facture.client_name}`;
+    worksheet.getCell('A11').font = { bold: false };
+    worksheet.getCell('A12').value = `Adresse: ${facture.client_address}`;
 
-    // Add rectangle border around client info (A11:B14) - MORE COMPACT
-    for (let row = 11; row <= 14; row++) {
+    // Add rectangle border around client info (A11:B12) - UPDATED to B12 instead of B13
+    for (let row = 11; row <= 12; row++) {
       for (let col = 1; col <= 2; col++) {
         const cell = worksheet.getCell(row, col);
         cell.border = {
           top: row === 11 ? { style: 'medium', color: { argb: 'FF000000' } } : { style: 'thin', color: { argb: 'FF000000' } },
-          bottom: row === 14 ? { style: 'medium', color: { argb: 'FF000000' } } : { style: 'thin', color: { argb: 'FF000000' } },
+          bottom: row === 12 ? { style: 'medium', color: { argb: 'FF000000' } } : { style: 'thin', color: { argb: 'FF000000' } },
           left: col === 1 ? { style: 'medium', color: { argb: 'FF000000' } } : { style: 'thin', color: { argb: 'FF000000' } },
           right: col === 2 ? { style: 'medium', color: { argb: 'FF000000' } } : { style: 'thin', color: { argb: 'FF000000' } }
         };
@@ -579,7 +600,7 @@ const exportFactureToExcel = async (req, res) => {
         cell.fill = {
           type: 'pattern',
           pattern: 'solid',
-          fgColor: { argb: 'FFEEF7FF' }
+          fgColor: { argb: 'FFFEF7E0' }
         };
       }
     }
@@ -643,12 +664,12 @@ const exportFactureToExcel = async (req, res) => {
     // RECTANGLE 4: Totals section (G:H only) - NO EMPTY COLUMNS
     const totalsStartRow = itemsStartRow + facture.items.length + 2;
     const totalsData = [
-      ['Total H.T:', facture.totals.subtotalHT],
-      ['FODEC (1%):', facture.totals.fodec],
-      ['Net à payer H.T:', facture.totals.totalHT],
-      ['Droit de timbre:', facture.totals.droitTimbre],
-      ['Total TVA:', facture.totals.totalTVA],
-      ['TOTAL T.T.C:', facture.totals.totalTTC]
+      ['Total H.T:', facture.totalHT || 0],
+      ['FODEC (1%):', (facture.totalHT || 0) * 0.01],
+      ['Net à payer H.T:', ((facture.totalHT || 0) * 1.01)],
+      ['Total TVA:', facture.totalTVA || 0],
+      ['Droit de timbre:', facture.droitTimbre || 1.0],
+      ['TOTAL T.T.C:', facture.totalTTC || 0]
     ];
 
     // Add totals with rectangle border (G:H only)
@@ -695,7 +716,7 @@ const exportFactureToExcel = async (req, res) => {
 
     // ADD: French amount text
     const frenchAmountRow = totalsStartRow + totalsData.length + 2;
-    const totalTTC = facture.totals.totalTTC || 0;
+    const totalTTC = facture.totalTTC || 0;
     const frenchAmount = convertNumberToFrench(totalTTC);
     
     worksheet.mergeCells(`A${frenchAmountRow}:H${frenchAmountRow + 1}`);
@@ -729,15 +750,14 @@ const exportFactureToExcel = async (req, res) => {
 
     // Payment terms section
     const paymentRow = frenchAmountRow + 4;
-    worksheet.getCell(`A${paymentRow}`).value = `Conditions de paiement: ${facture.paymentTerms || 'Net 30 days'}`;
-    worksheet.getCell(`A${paymentRow}`).font = { bold: true };
+    
     
     // Signature section (moved down)
     const signatureRow = paymentRow + 2;
     worksheet.getCell(`A${signatureRow}`).value = 'Signature et cachet:';
     worksheet.getCell(`A${signatureRow}`).font = { bold: true };
 
-    worksheet.getCell(`F${signatureRow}`).value = 'Bon pour accord:';
+    worksheet.getCell(`F${signatureRow}`).value = 'Signature client:';
     worksheet.getCell(`F${signatureRow}`).font = { bold: true };
 
     // Add notes if present
