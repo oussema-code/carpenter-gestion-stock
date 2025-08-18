@@ -79,7 +79,7 @@ const processAutomatedSalaries = async () => {
             amount: netSalaryAmount,
             currency: 'TND',
             date: `${currentYear}-${currentMonth.toString().padStart(2, '0')}-01`,
-            paymentMethod: 'bank-transfer',
+            paymentMethod: 'virement-bancaire',
             employeeId: employee.id,
             status: 'completed',
             createdBy: 1, // System user ID (you may need to create one)

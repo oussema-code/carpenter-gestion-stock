@@ -280,6 +280,30 @@ const createTables = () => {
   console.log('✅ All tables created successfully');
 };
 
+// Add this to your database config after building
+const createDefaultAdmin = async () => {
+  try {
+    const adminExists = db.prepare('SELECT COUNT(*) as count FROM users WHERE role = ?').get('admin');
+    
+    if (adminExists.count === 0) {
+      console.log('🔧 Creating default admin user...');
+      const bcrypt = require('bcryptjs');
+      const salt = await bcrypt.genSalt(10);
+      const hashedPassword = await bcrypt.hash('123456', salt);
+      
+      const stmt = db.prepare(`
+        INSERT INTO users (username, name, email, password, role)
+        VALUES (?, ?, ?, ?, ?)
+      `);
+      
+      stmt.run('admin', 'Administrator', 'admin@test.com', hashedPassword, 'admin');
+      console.log('✅ Default admin created: admin@test.com / 123456');
+    }
+  } catch (error) {
+    console.error('❌ Error creating admin:', error);
+  }
+};
+
 const getDB = () => {
   if (!db) {
     throw new Error('Database not initialized. Call connectDB() first.');

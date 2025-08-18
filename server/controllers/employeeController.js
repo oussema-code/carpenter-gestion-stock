@@ -160,7 +160,7 @@ const giveBonusToEmployee = async (req, res) => {
       amount: parseFloat(amount),
       currency: 'TND',
       date: new Date().toISOString().split('T')[0],
-      paymentMethod: 'bank-transfer',
+      paymentMethod: 'virement-bancaire',
       employeeId: employee.id,
       status: 'completed',
       createdBy: req.user.id,
@@ -273,7 +273,7 @@ const giveAdvanceToEmployee = async (req, res) => {
       amount: parseFloat(amount), // Only the new advance amount, not the total
       currency: 'TND',
       date: new Date().toISOString().split('T')[0],
-      paymentMethod: 'bank-transfer',
+      paymentMethod: 'virement-bancaire',
       employeeId: employee.id,
       status: 'completed',
       createdBy: req.user.id,
@@ -342,10 +342,60 @@ const deleteEmployee = async (req, res) => {
       return res.status(404).json({ message: 'Employee not found' });
     }
 
-    await Employee.delete(req.params.id);
-    res.json({ message: 'Employee terminated successfully' });
+    // Check if employee has any financial records
+    const { getDB } = require('../config/database');
+    const db = getDB();
+    
+    try {
+      const hasAdvances = db.prepare('SELECT COUNT(*) as count FROM employee_advances WHERE employeeId = ?').get(req.params.id);
+      const hasBonuses = db.prepare('SELECT COUNT(*) as count FROM employee_bonuses WHERE employeeId = ?').get(req.params.id);
+      const hasTransactions = db.prepare('SELECT COUNT(*) as count FROM transactions WHERE employeeId = ?').get(req.params.id);
+      
+      const totalRecords = (hasAdvances?.count || 0) + (hasBonuses?.count || 0) + (hasTransactions?.count || 0);
+      
+      if (totalRecords > 0) {
+        // Soft delete - change status to terminated
+        const updatedEmployee = await Employee.updateStatus(req.params.id, 'terminated');
+        
+        res.json({ 
+          message: `Employee terminated successfully. ${totalRecords} related financial records preserved for audit purposes.`,
+          action: 'terminated',
+          employee: updatedEmployee,
+          preservedRecords: {
+            advances: hasAdvances?.count || 0,
+            bonuses: hasBonuses?.count || 0,
+            transactions: hasTransactions?.count || 0
+          }
+        });
+      } else {
+        // Soft delete even if no financial records (safer approach)
+        const updatedEmployee = await Employee.updateStatus(req.params.id, 'terminated');
+        
+        res.json({ 
+          message: 'Employee terminated successfully (no financial records found)',
+          action: 'terminated',
+          employee: updatedEmployee
+        });
+      }
+    } catch (dbError) {
+      console.error('Database error during employee deletion:', dbError);
+      // Fallback to simple soft delete
+      const updatedEmployee = await Employee.updateStatus(req.params.id, 'terminated');
+      
+      res.json({ 
+        message: 'Employee terminated successfully',
+        action: 'terminated',
+        employee: updatedEmployee,
+        note: 'Unable to check financial records, but employee has been safely terminated'
+      });
+    }
+    
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error('Error deleting employee:', error);
+    res.status(500).json({ 
+      message: 'Error deleting employee: ' + error.message,
+      details: 'Employee may have related records that prevent deletion. Contact administrator.'
+    });
   }
 };
 

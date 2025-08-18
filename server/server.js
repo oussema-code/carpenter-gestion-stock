@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
+const path = require('path');
 const { connectDB, closeDB } = require('./config/database');
 const { startSalaryScheduler } = require('./schedulers/salaryScheduler');
 
@@ -15,7 +16,7 @@ const devisRoutes = require('./routes/devisRoutes');
 const factureRoutes = require('./routes/factureRoutes');
 
 // Load environment variables
-dotenv.config();
+dotenv.config({ path: path.join(__dirname, '.env') });
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -24,21 +25,28 @@ const PORT = process.env.PORT || 5000;
 try {
   connectDB();
   console.log('✅ Database connected successfully');
-  
-  // Start the automated salary scheduler
   startSalaryScheduler();
-  
 } catch (err) {
   console.error('❌ Database connection failed:', err);
   process.exit(1);
 }
 
 // Middleware
-app.use(cors());
+app.use(cors({
+  origin: ['http://localhost:5173', 'http://localhost:5000', 'http://127.0.0.1:5000'],
+  credentials: true
+}));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Routes
+// Serve static files (the built React app)
+const clientPath = path.join(__dirname, '../client/dist');
+if (require('fs').existsSync(clientPath)) {
+  app.use(express.static(clientPath));
+  console.log('✅ Serving static files from:', clientPath);
+}
+
+// API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/stock', stockRoutes);
 app.use('/api/employees', employeeRoutes);
@@ -50,29 +58,61 @@ app.use('/api/factures', factureRoutes);
 
 // Health check route
 app.get('/api/health', (req, res) => {
-  res.json({ message: 'Server is running successfully', timestamp: new Date() });
+  res.json({ 
+    message: 'BAM Stock Management Server is running successfully', 
+    timestamp: new Date(),
+    version: '1.0.0'
+  });
+});
+
+// Serve React app for all non-API routes (SPA routing)
+app.get('*', (req, res) => {
+  if (require('fs').existsSync(path.join(clientPath, 'index.html'))) {
+    res.sendFile(path.join(clientPath, 'index.html'));
+  } else {
+    res.status(404).send('Application not found. Please ensure the client is built.');
+  }
 });
 
 // Error handling middleware
 app.use((err, req, res, next) => {
-  console.error(err.stack);
+  console.error('❌ Server Error:', err.stack);
   res.status(500).json({ message: 'Something went wrong!' });
 });
 
-// 404 handler
-app.use((req, res) => {
-  res.status(404).json({ message: 'Route not found' });
+// Start server
+const server = app.listen(PORT, '127.0.0.1', () => {
+  console.log('');
+  console.log('🚀 ========================================');
+  console.log('   BAM Stock Management Server Started');
+  console.log('🚀 ========================================');
+  console.log('');
+  console.log(`✅ Server running on: http://localhost:${PORT}`);
+  console.log(`✅ Environment: ${process.env.NODE_ENV || 'development'}`);
+  console.log('');
+  console.log('📱 Open your browser and go to:');
+  console.log(`   http://localhost:${PORT}`);
+  console.log('');
+  console.log('⏹️  Press Ctrl+C to stop the server');
+  console.log('');
 });
 
 // Graceful shutdown
 process.on('SIGINT', () => {
-  console.log('Shutting down gracefully...');
-  closeDB();
-  process.exit(0);
+  console.log('\n⏹️  Shutting down server...');
+  server.close(() => {
+    console.log('✅ Server closed');
+    closeDB();
+    console.log('✅ Database connection closed');
+    console.log('👋 Goodbye!');
+    process.exit(0);
+  });
 });
 
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
+process.on('SIGTERM', () => {
+  console.log('\n⏹️  Received SIGTERM, shutting down gracefully...');
+  server.close(() => {
+    closeDB();
+    process.exit(0);
+  });
 });
-
-module.exports = app;

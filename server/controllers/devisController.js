@@ -406,8 +406,10 @@ const exportDevisToExcel = async (req, res) => {
       { width: 14 }   // H - Mont. T.T.C
     ];
 
-    // Add BAM Logo - FIX: Use correct relative path
-    const logoPath = path.join(__dirname, '../../client/public/images/bam-logo.png'); // CORRECTED PATH
+    // Add BAM Logo - Use correct path for portable version
+    const logoPath = process.env.NODE_ENV === 'production' 
+      ? path.join(__dirname, '../client/dist/images/bam-logo.png')  // Portable version
+      : path.join(__dirname, '../../client/public/images/bam-logo.png'); // Development
 
     if (fs.existsSync(logoPath)) {
       try {

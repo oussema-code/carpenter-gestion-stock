@@ -1,24 +1,51 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { Link } from 'react-router-dom';
+import { authService } from '../../services/authService';
 
 const Login = () => {
+  const [isLoginMode, setIsLoginMode] = useState(true);
   const [formData, setFormData] = useState({
     email: '',
-    password: ''
+    password: '',
+    name: '',
+    username: '',
+    confirmPassword: ''
   });
   const { login, loading } = useAuth();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    console.log('Login attempt with:', formData);
+    console.log(`${isLoginMode ? 'Login' : 'Register'} attempt with:`, formData);
     
     try {
-      const result = await login(formData.email, formData.password);
-      console.log('Login successful:', result);
+      if (isLoginMode) {
+        // Login
+        const result = await login(formData.email, formData.password);
+        console.log('Login successful:', result);
+      } else {
+        // Register
+        if (formData.password !== formData.confirmPassword) {
+          alert('Passwords do not match');
+          return;
+        }
+
+        const registerData = {
+          username: formData.username,
+          name: formData.name,
+          email: formData.email,
+          password: formData.password,
+          role: 'admin' // First user gets admin role
+        };
+
+        const result = await authService.register(registerData);
+        console.log('Registration successful:', result);
+        
+        // Auto-login after registration
+        await login(formData.email, formData.password);
+      }
     } catch (error) {
-      console.error('Login failed:', error);
-      alert('Login failed: ' + (error.message || 'Unknown error'));
+      console.error(`${isLoginMode ? 'Login' : 'Registration'} failed:`, error);
+      alert(`${isLoginMode ? 'Login' : 'Registration'} failed: ` + (error.message || 'Unknown error'));
     }
   };
 
@@ -26,6 +53,18 @@ const Login = () => {
     setFormData({
       ...formData,
       [e.target.name]: e.target.value
+    });
+  };
+
+  const toggleMode = () => {
+    setIsLoginMode(!isLoginMode);
+    // Clear form when switching modes
+    setFormData({
+      email: '',
+      password: '',
+      name: '',
+      username: '',
+      confirmPassword: ''
     });
   };
 
@@ -37,25 +76,22 @@ const Login = () => {
       <div className="absolute top-1/2 left-1/4 w-32 h-32 bg-bam-orange-300 rounded-full opacity-10"></div>
       
       <div className="max-w-md w-full space-y-8 relative z-10">
-        {/* Login Card */}
+        {/* Login/Register Card */}
         <div className="bg-white rounded-2xl shadow-2xl p-8 border border-gray-100">
           {/* Logo and Brand */}
           <div className="text-center mb-8">
             <div className="flex justify-center mb-6">
               <div className="relative">
-                {/* Replace the letter "B" with actual logo */}
                 <div className="w-20 h-20 bg-white rounded-2xl flex items-center justify-center shadow-lg border border-gray-100">
                   <img 
                     src="/images/bam-logo.png" 
                     alt="BAM Logo" 
                     className="w-16 h-16 object-contain"
                     onError={(e) => {
-                      // Fallback to letter "B" if logo doesn't load
                       e.target.style.display = 'none';
                       e.target.nextSibling.style.display = 'flex';
                     }}
                   />
-                  {/* Fallback letter "B" */}
                   <div className="w-16 h-16 bg-gradient-to-r from-bam-orange-500 to-bam-orange-400 rounded-xl flex items-center justify-center" style={{ display: 'none' }}>
                     <span className="text-white font-bold text-2xl">B</span>
                   </div>
@@ -67,7 +103,7 @@ const Login = () => {
             </div>
             
             <h1 className="text-3xl font-bold text-bam-navy-900 mb-2">
-              Welcome Back
+              {isLoginMode ? 'Welcome Back' : 'Create Account'}
             </h1>
             <p className="text-bam-navy-600 text-lg font-medium mb-1">
               BAM Stock Management
@@ -77,9 +113,47 @@ const Login = () => {
             </p>
           </div>
 
-          {/* Login Form */}
+          {/* Form */}
           <form className="space-y-6" onSubmit={handleSubmit}>
             <div className="space-y-4">
+              {/* Registration Fields */}
+              {!isLoginMode && (
+                <>
+                  <div>
+                    <label htmlFor="name" className="block text-sm font-semibold text-bam-navy-800 mb-2">
+                      Full Name
+                    </label>
+                    <input
+                      id="name"
+                      name="name"
+                      type="text"
+                      required
+                      className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-bam-orange-500 focus:ring-4 focus:ring-bam-orange-100 transition-all duration-200 bg-gray-50 focus:bg-white text-bam-navy-900 placeholder-gray-400"
+                      placeholder="Enter your full name"
+                      value={formData.name}
+                      onChange={handleChange}
+                    />
+                  </div>
+                  
+                  <div>
+                    <label htmlFor="username" className="block text-sm font-semibold text-bam-navy-800 mb-2">
+                      Username
+                    </label>
+                    <input
+                      id="username"
+                      name="username"
+                      type="text"
+                      required
+                      className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-bam-orange-500 focus:ring-4 focus:ring-bam-orange-100 transition-all duration-200 bg-gray-50 focus:bg-white text-bam-navy-900 placeholder-gray-400"
+                      placeholder="Choose a username"
+                      value={formData.username}
+                      onChange={handleChange}
+                    />
+                  </div>
+                </>
+              )}
+
+              {/* Email Field */}
               <div>
                 <label htmlFor="email" className="block text-sm font-semibold text-bam-navy-800 mb-2">
                   Email Address
@@ -96,6 +170,7 @@ const Login = () => {
                 />
               </div>
               
+              {/* Password Field */}
               <div>
                 <label htmlFor="password" className="block text-sm font-semibold text-bam-navy-800 mb-2">
                   Password
@@ -111,22 +186,43 @@ const Login = () => {
                   onChange={handleChange}
                 />
               </div>
+
+              {/* Confirm Password (Registration only) */}
+              {!isLoginMode && (
+                <div>
+                  <label htmlFor="confirmPassword" className="block text-sm font-semibold text-bam-navy-800 mb-2">
+                    Confirm Password
+                  </label>
+                  <input
+                    id="confirmPassword"
+                    name="confirmPassword"
+                    type="password"
+                    required
+                    className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-bam-orange-500 focus:ring-4 focus:ring-bam-orange-100 transition-all duration-200 bg-gray-50 focus:bg-white text-bam-navy-900 placeholder-gray-400"
+                    placeholder="Confirm your password"
+                    value={formData.confirmPassword}
+                    onChange={handleChange}
+                  />
+                </div>
+              )}
             </div>
 
-            {/* Remember Me */}
-            <div className="flex items-center">
-              <input
-                id="remember-me"
-                name="remember-me"
-                type="checkbox"
-                className="h-4 w-4 text-bam-orange-500 focus:ring-bam-orange-400 border-gray-300 rounded"
-              />
-              <label htmlFor="remember-me" className="ml-2 block text-sm text-bam-navy-700">
-                Remember me
-              </label>
-            </div>
+            {/* Remember Me (Login only) */}
+            {isLoginMode && (
+              <div className="flex items-center">
+                <input
+                  id="remember-me"
+                  name="remember-me"
+                  type="checkbox"
+                  className="h-4 w-4 text-bam-orange-500 focus:ring-bam-orange-400 border-gray-300 rounded"
+                />
+                <label htmlFor="remember-me" className="ml-2 block text-sm text-bam-navy-700">
+                  Remember me
+                </label>
+              </div>
+            )}
 
-            {/* Login Button */}
+            {/* Submit Button */}
             <button
               type="submit"
               disabled={loading}
@@ -135,12 +231,26 @@ const Login = () => {
               {loading ? (
                 <div className="flex items-center justify-center">
                   <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin mr-2"></div>
-                  Signing in...
+                  {isLoginMode ? 'Signing in...' : 'Creating account...'}
                 </div>
               ) : (
-                'Sign In'
+                isLoginMode ? 'Sign In' : 'Create Account'
               )}
             </button>
+
+            {/* Toggle Mode Button */}
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={toggleMode}
+                className="text-bam-orange-600 hover:text-bam-orange-700 font-medium text-sm transition-colors"
+              >
+                {isLoginMode 
+                  ? "Don't have an account? Create one" 
+                  : "Already have an account? Sign in"
+                }
+              </button>
+            </div>
           </form>
         </div>
 

@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Professional stock management system for carpenter businesses",
   "main": "electron/main.js",
+  "homepage": "./",
   "scripts": {
     "start": "concurrently \"npm run server\" \"npm run client\"",
     "server": "cd server && npm run dev",
@@ -10,56 +11,52 @@
     "electron": "cross-env NODE_ENV=development concurrently \"npm run server\" \"cd client && npm run dev\" \"wait-on http://localhost:5173 && electron ./electron/main.js\"",
     "electron-dev": "cross-env NODE_ENV=development concurrently \"npm run server\" \"cd client && npm run dev\" \"wait-on http://localhost:5173 && electron ./electron/main.js\"",
     "build": "cd client && npm run build",
-    "build-electron": "npm run build && electron-builder",
-    "dist": "npm run build && electron-builder --publish=never",
-    "install-all": "npm install && cd client && npm install && cd ../server && npm install"
-  },
-  "keywords": [
-    "stock",
-    "management",
-    "carpenter",
-    "business",
-    "electron"
-  ],
-  "author": "BAM Stock Management",
-  "license": "MIT",
-  "devDependencies": {
-    "concurrently": "^8.2.2",
-    "cross-env": "^10.0.0",
-    "electron": "^28.0.0",
-    "electron-builder": "^24.9.1",
-    "wait-on": "^7.2.0"
+    "build-server": "cd server && npm install --omit=dev",
+    "build-electron": "npm run build && npm run build-server && electron-builder",
+    "dist": "npm run build && npm run build-server && electron-builder --publish=never",
+    "dist-win": "npm run build && npm run build-server && electron-builder --win --publish=never",
+    "build-portable": "node server/scripts/create-portable.js",
+    "build-portable-quick": "node server/scripts/create-portable.js"
   },
   "build": {
     "appId": "com.bam.stock-management",
     "productName": "BAM Stock Management",
     "directories": {
-      "output": "dist"
+      "output": "dist-electron"
     },
     "files": [
-      "client/dist/**/*",
       "electron/**/*",
+      "client/dist/**/*",
       "server/**/*",
-      "!server/node_modules/**/*",
+      "!server/data/*.db",
       "package.json"
     ],
-    "extraResources": [
-      "server/**/*"
-    ],
-    "mac": {
-      "category": "public.app-category.business"
-    },
     "win": {
-      "target": "nsis",
-      "signAndEditExecutable": false,
-      "signDlls": false
-    },
-    "linux": {
-      "target": "AppImage"
+      "target": {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      },
+      "icon": "client/public/images/bam-logo.png"
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
-    }
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": false
+    },
+    "asarUnpack": [
+      "server/**/*"
+    ]
+  },
+  "devDependencies": {
+    "archiver": "^5.3.1",
+    "concurrently": "^8.2.2",
+    "cross-env": "^7.0.3",
+    "electron": "^27.0.0",
+    "electron-builder": "^24.6.4",
+    "wait-on": "^7.0.1"
   }
 }

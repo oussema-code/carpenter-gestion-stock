@@ -290,7 +290,7 @@ const createFacture = async (req, res) => {
       amount: totalAmount,
       currency: 'TND',
       date: new Date().toISOString().split('T')[0],
-      paymentMethod: 'bank-transfer',
+      paymentMethod: 'virement-bancaire',
       status: 'pending',
       createdBy: req.user.id,
       notes: `Invoice created for client ${facture.client_name}. Due date: ${new Date(facture.dueDate).toLocaleDateString()}`
@@ -440,8 +440,10 @@ const exportFactureToExcel = async (req, res) => {
       { width: 14 }   // H - Mont. T.T.C
     ];
 
-    // Add BAM Logo
-    const logoPath = path.join(__dirname, '../../client/public/images/bam-logo.png'); // CORRECTED PATH
+    // Add BAM Logo - Use correct path for portable version  
+    const logoPath = process.env.NODE_ENV === 'production' 
+      ? path.join(__dirname, '../../client/dist/images/bam-logo.png')  // Portable version
+      : path.join(__dirname, '../../client/public/images/bam-logo.png'); // Development
     
     if (fs.existsSync(logoPath)) {
       try {

@@ -131,17 +131,29 @@ class Employee {
     return this.findById(id);
   }
   
-  static async delete(id) {
-    const db = getDB();
-    const stmt = db.prepare('UPDATE employees SET status = "terminated" WHERE id = ?');
-    stmt.run(id);
-  }
-  
   static async updateStatus(id, status) {
     const db = getDB();
     const stmt = db.prepare('UPDATE employees SET status = ?, updatedAt = CURRENT_TIMESTAMP WHERE id = ?');
-    stmt.run(status, id);
+    const result = stmt.run(status, id);
+    
+    if (result.changes === 0) {
+      throw new Error('Employee not found or status not updated');
+    }
+    
     return this.findById(id);
+  }
+  
+  static async delete(id) {
+    const db = getDB();
+    // Soft delete - just change status to terminated
+    const stmt = db.prepare('UPDATE employees SET status = ?, updatedAt = CURRENT_TIMESTAMP WHERE id = ?');
+    const result = stmt.run('terminated', id);
+    
+    if (result.changes === 0) {
+      throw new Error('Employee not found');
+    }
+    
+    return result;
   }
   
   // Alternative giveBonus method that allows updates:

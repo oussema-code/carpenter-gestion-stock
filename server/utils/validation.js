@@ -138,7 +138,7 @@ const clientSchema = Joi.object({
   financialInfo: Joi.object({
     creditLimit: Joi.number().min(0).default(0),
     paymentTerms: Joi.string().valid('cash', 'net-30', 'net-60', 'net-90').default('cash'),
-    preferredPaymentMethod: Joi.string().valid('cash', 'check', 'bank-transfer', 'credit-card').default('cash')
+    preferredPaymentMethod: Joi.string().valid('cash', 'check', 'virement-bancaire', 'credit-card').default('cash')
   }),
   notes: Joi.string().max(1000)
 });
@@ -157,7 +157,7 @@ const transactionSchema = Joi.object({
   amount: Joi.number().min(0.01).required(),
   currency: Joi.string().valid('TND', 'USD', 'EUR').default('TND'),
   date: Joi.date().default(Date.now),
-  paymentMethod: Joi.string().valid('cash', 'check', 'bank-transfer', 'credit-card', 'mobile-payment').required(),
+  paymentMethod: Joi.string().valid('cash', 'check', 'virement-bancaire', 'credit-card', 'mobile-payment').required(),
   reference: Joi.string(),
   client: Joi.when('type', {
     is: 'income',
