@@ -1,90 +1,60 @@
 # BAM Stock Management - Portable Version
 
-## Quick Start
-
-### Windows Users
-1. Double-click `start.bat`
-2. Wait for the application to open in your browser
-3. Create your admin account on first run
-
-### Mac/Linux Users
-1. Open Terminal in this folder
-2. Run: `./start.sh`
-3. Or run: `bash start.sh`
-4. Wait for the application to open in your browser
-5. Create your admin account on first run
-
-## Requirements
-
-- **Node.js 18+** (Download from: https://nodejs.org)
-- **Modern web browser** (Chrome, Firefox, Safari, Edge)
-
-## First Time Setup
-
-1. **Install Node.js** if not already installed
-2. **Run the application** using the startup script
-3. **Create admin account** with these details:
-   - Username: admin
-   - Email: admin@test.com
-   - Password: 123456 (change after first login)
-
-## Troubleshooting
-
-### "Node.js not found" Error
-- Download and install Node.js from https://nodejs.org
-- Choose the LTS (Long Term Support) version
-- Restart your computer after installation
-
-### "Port 5000 already in use" Error
-- Close any other applications using port 5000
-- Or edit `server/server.js` and change PORT to another number (like 3000)
-
-### Application won't load
-- Wait 10-15 seconds after starting for server to fully initialize
-- Check if your antivirus is blocking the application
-- Try opening http://localhost:5000 manually in your browser
-
-### Database Issues
-- The database file is created automatically in `server/data/`
-- If you have issues, delete the `server/data/` folder and restart
-
-## Features
-
-- ✅ Complete stock management system
-- ✅ Employee management
-- ✅ Client management
-- ✅ Financial tracking
-- ✅ Invoicing and quotations
-- ✅ Offline operation (no internet required)
-- ✅ Automatic database backups
-
-## File Structure
-
-```
-BAM-Stock-Management-Portable/
-├── start.bat              # Windows startup script
-├── start.sh               # Mac/Linux startup script  
-├── README.md              # This file
-├── client/                # Web application files
-│   └── dist/              # Built web app
-└── server/                # Backend server
-    ├── server.js          # Main server file
-    ├── data/              # Database files (auto-created)
-    └── [other files]      # Server components
-```
-
-## Support
-
-For technical support:
-- Email: support@bam-carpentry.com
-- Check the troubleshooting section above
-- Ensure Node.js is properly installed
-
-## Version
-
-Version: 1.0.0
-Built: 04/08/2025
+A professional, offline-ready stock and business management system for carpentry and small manufacturing businesses.
 
 ---
 
-**BAM Stock Management** - Professional carpentry business management system.
+## 🚀 Overview
+
+**BAM Stock Management** is a comprehensive solution designed to help carpenters and small businesses efficiently manage their stock, employees, clients, finances, and invoicing—all in one place. This portable version runs entirely on your local machine, with no internet required and no data sent to external servers.
+
+---
+
+## 🏗️ Features
+
+- **📦 Stock Management:** Track inventory, suppliers, categories, and low stock alerts.
+- **👥 Employee Management:** Manage employee profiles, advances, bonuses, salaries, and status (active/terminated).
+- **🤝 Client Management:** Store client details, project history, and financial info.
+- **💰 Finance Management:** Record income/expenses, categorize transactions, and generate reports.
+- **🧾 Invoicing & Quotations:** Create, export, and manage professional invoices (factures) and quotations (devis) with your company logo.
+- **📊 Analytics:** Dashboard with key metrics and charts for stock, finances, employees, and clients.
+- **🔐 Authentication:** Secure login, registration, and role-based access (admin, manager, employee).
+- **🗃️ Offline Operation:** All data is stored locally; works without internet.
+- **🗄️ Automatic Backups:** Database files are stored in `server/data/` for easy backup.
+- **🖨️ Export:** Export invoices and quotations as Excel files with your branding.
+
+---
+
+## 🖥️ Requirements
+
+- **Node.js 18+** ([Download here](https://nodejs.org))
+- **Modern web browser** (Chrome, Firefox, Edge, Safari)
+
+---
+
+## ⚡ Quick Start
+
+### Windows
+
+1. Double-click `start.bat`
+2. Wait for the browser to open
+3. Register your admin account on first run
+
+### Mac/Linux
+
+1. Open Terminal in this folder
+2. Run: `./start.sh` or `bash start.sh`
+3. Wait for the browser to open
+4. Register your admin account on first run
+
+---
+
+## 📝 First Time Setup
+
+1. **Install Node.js** if not already installed
+2. **Run the application** using the startup script
+3. **Register your admin account** (choose your own username, email, and password)
+
+---
+
+## 📂 File Structure
