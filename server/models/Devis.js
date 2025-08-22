@@ -79,25 +79,29 @@ class Devis {
     const results = stmt.all(...params);
     
     // Parse items JSON and format data for frontend
-    return results.map(devis => ({
-      ...devis,
-      items: JSON.parse(devis.items || '[]'),
-      // Add nested structure for frontend compatibility
-      clientInfo: {
-        name: devis.client_name,
-        address: devis.client_address,
-        phone: devis.client_phone,
-        email: devis.client_email
-      },
-      totals: {
-        totalHT: devis.totalHT,
-        totalTVA: devis.totalTVA,
-        totalTTC: devis.totalTTC,
-        droitTimbre: devis.droitTimbre
-      },
-      dateCreated: devis.createdAt,
-      validUntil: devis.validUntil
-    }));
+    return results.map(devis => {
+      const parsedItems = JSON.parse(devis.items || '[]');
+      parsedItems.forEach(item => console.log(`Devis ${devis.devisId} - Item TVA Rate (findAll): ${item.tvaRate}`)); // Debug log
+      return {
+        ...devis,
+        items: parsedItems,
+        // Add nested structure for frontend compatibility
+        clientInfo: {
+          name: devis.client_name,
+          address: devis.client_address,
+          phone: devis.client_phone,
+          email: devis.client_email
+        },
+        totals: {
+          totalHT: devis.totalHT,
+          totalTVA: devis.totalTVA,
+          totalTTC: devis.totalTTC,
+          droitTimbre: devis.droitTimbre
+        },
+        dateCreated: devis.createdAt,
+        validUntil: devis.validUntil
+      };
+    });
   }
   
   static async findById(id) {
@@ -106,9 +110,11 @@ class Devis {
     const result = stmt.get(id);
     
     if (result) {
+      const parsedItems = JSON.parse(result.items || '[]');
+      parsedItems.forEach(item => console.log(`Devis ${result.devisId} - Item TVA Rate (findById): ${item.tvaRate}`)); // Debug log
       return {
         ...result,
-        items: JSON.parse(result.items || '[]'),
+        items: parsedItems,
         // Add nested structure for frontend compatibility
         clientInfo: {
           name: result.client_name,

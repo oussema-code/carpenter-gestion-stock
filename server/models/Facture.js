@@ -79,10 +79,14 @@ class Facture {
     const results = stmt.all(...params);
     
     // Parse items JSON for each result
-    return results.map(facture => ({
-      ...facture,
-      items: JSON.parse(facture.items || '[]')
-    }));
+    return results.map(facture => {
+      const parsedItems = JSON.parse(facture.items || '[]');
+      parsedItems.forEach(item => console.log(`Facture ${facture.factureId} - Item TVA Rate (findAll): ${item.tvaRate}`)); // Debug log
+      return {
+        ...facture,
+        items: parsedItems
+      };
+    });
   }
   
   static async findById(id) {
@@ -91,7 +95,9 @@ class Facture {
     const result = stmt.get(id);
     
     if (result) {
-      result.items = JSON.parse(result.items || '[]');
+      const parsedItems = JSON.parse(result.items || '[]');
+      parsedItems.forEach(item => console.log(`Facture ${result.factureId} - Item TVA Rate (findById): ${item.tvaRate}`)); // Debug log
+      result.items = parsedItems;
     }
     
     return result;

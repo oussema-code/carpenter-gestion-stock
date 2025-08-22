@@ -28,6 +28,12 @@ class Devis {
     } = devisData;
     
     try {
+      // Debug log before stringifying items
+      if (items) {
+        items.forEach((item, idx) => {
+          console.log(`[PORTABLE SERVER] Devis Create - Item ${idx} TVA Rate before save: type=${typeof item.tvaRate}, value=${item.tvaRate}`);
+        });
+      }
       const stmt = db.prepare(`
         INSERT INTO devis (
           devisId, company_name, company_address, company_phone, company_email,
@@ -79,25 +85,31 @@ class Devis {
     const results = stmt.all(...params);
     
     // Parse items JSON and format data for frontend
-    return results.map(devis => ({
-      ...devis,
-      items: JSON.parse(devis.items || '[]'),
-      // Add nested structure for frontend compatibility
-      clientInfo: {
-        name: devis.client_name,
-        address: devis.client_address,
-        phone: devis.client_phone,
-        email: devis.client_email
-      },
-      totals: {
-        totalHT: devis.totalHT,
-        totalTVA: devis.totalTVA,
-        totalTTC: devis.totalTTC,
-        droitTimbre: devis.droitTimbre
-      },
-      dateCreated: devis.createdAt,
-      validUntil: devis.validUntil
-    }));
+    return results.map(devis => {
+      const parsedItems = JSON.parse(devis.items || '[]');
+      parsedItems.forEach((item, idx) => {
+        console.log(`[PORTABLE SERVER] Devis ${devis.devisId} - Item ${idx} TVA Rate (findAll): type=${typeof item.tvaRate}, value=${item.tvaRate}`); // Debug log
+      });
+      return {
+        ...devis,
+        items: parsedItems,
+        // Add nested structure for frontend compatibility
+        clientInfo: {
+          name: devis.client_name,
+          address: devis.client_address,
+          phone: devis.client_phone,
+          email: devis.client_email
+        },
+        totals: {
+          totalHT: devis.totalHT,
+          totalTVA: devis.totalTVA,
+          totalTTC: devis.totalTTC,
+          droitTimbre: devis.droitTimbre
+        },
+        dateCreated: devis.createdAt,
+        validUntil: devis.validUntil
+      };
+    });
   }
   
   static async findById(id) {
@@ -106,9 +118,13 @@ class Devis {
     const result = stmt.get(id);
     
     if (result) {
+      const parsedItems = JSON.parse(result.items || '[]');
+      parsedItems.forEach((item, idx) => {
+        console.log(`[PORTABLE SERVER] Devis ${result.devisId} - Item ${idx} TVA Rate (findById): type=${typeof item.tvaRate}, value=${item.tvaRate}`); // Debug log
+      });
       return {
         ...result,
-        items: JSON.parse(result.items || '[]'),
+        items: parsedItems,
         // Add nested structure for frontend compatibility
         clientInfo: {
           name: result.client_name,
@@ -151,6 +167,10 @@ class Devis {
     
     // Handle items serialization
     if (updateData.items) {
+      // Debug log before stringifying items
+      updateData.items.forEach((item, idx) => {
+        console.log(`[PORTABLE SERVER] Devis Update - Item ${idx} TVA Rate before save: type=${typeof item.tvaRate}, value=${item.tvaRate}`);
+      });
       updateData.items = JSON.stringify(updateData.items);
     }
     

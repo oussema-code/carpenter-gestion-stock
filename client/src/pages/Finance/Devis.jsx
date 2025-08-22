@@ -391,7 +391,7 @@ const DevisForm = ({ devis, onClose, onSave }) => {
       designation: '', 
       quantity: 1, 
       unitPriceHT: 0, 
-      tvaRate: 19 
+      tvaRate: 0 
     }],
     notes: ''
   });
@@ -409,11 +409,11 @@ const DevisForm = ({ devis, onClose, onSave }) => {
           // REMOVED: phone and email fields
         },
         validUntil: devis.validUntil ? new Date(devis.validUntil).toISOString().split('T')[0] : '',
-        items: devis.items || [{ 
+        items: devis.items && devis.items.length > 0 ? devis.items : [{ 
           designation: '', 
           quantity: 1, 
           unitPriceHT: 0, 
-          tvaRate: 19 
+          tvaRate: 0 
         }],
         notes: devis.notes || devis.projectDescription || ''
       });
@@ -459,10 +459,10 @@ const DevisForm = ({ devis, onClose, onSave }) => {
           designation: item.designation,
           quantity: parseFloat(item.quantity) || 1,
           unitPriceHT: parseFloat(item.unitPriceHT) || 0,
-          tvaRate: parseFloat(item.tvaRate) || 19,
+          tvaRate: parseFloat(item.tvaRate) || 0,
           totalHT: (parseFloat(item.quantity) || 1) * (parseFloat(item.unitPriceHT) || 0),
-          totalTVA: (parseFloat(item.quantity) || 1) * (parseFloat(item.unitPriceHT) || 0) * (parseFloat(item.tvaRate) || 19) / 100,
-          totalTTC: (parseFloat(item.quantity) || 1) * (parseFloat(item.unitPriceHT) || 0) * (1 + (parseFloat(item.tvaRate) || 19) / 100)
+          totalTVA: (parseFloat(item.quantity) || 1) * (parseFloat(item.unitPriceHT) || 0) * (parseFloat(item.tvaRate) || 0) / 100,
+          totalTTC: (parseFloat(item.quantity) || 1) * (parseFloat(item.unitPriceHT) || 0) * (1 + (parseFloat(item.tvaRate) || 0) / 100)
         })),
         notes: formData.notes || ''
       };
@@ -530,7 +530,11 @@ const DevisForm = ({ devis, onClose, onSave }) => {
 
   const updateItem = (index, field, value) => {
     const newItems = [...formData.items];
-    newItems[index][field] = value;
+    if (field === 'tvaRate') {
+      newItems[index][field] = isNaN(parseFloat(value)) ? 0 : parseFloat(value);
+    } else {
+      newItems[index][field] = value;
+    }
     setFormData({ ...formData, items: newItems });
   };
 
@@ -706,6 +710,7 @@ const DevisForm = ({ devis, onClose, onSave }) => {
                 </thead>
                 <tbody>
                   {formData.items.map((item, index) => {
+                    console.log(`[CLIENT DEBUG] Devis Item ${index} tvaRate before select: type=${typeof item.tvaRate}, value=${item.tvaRate}`); // Debug log
                     const totalHT = (parseFloat(item.quantity) || 0) * (parseFloat(item.unitPriceHT) || 0);
                     return (
                       <tr key={index} className="border-b">
@@ -742,16 +747,15 @@ const DevisForm = ({ devis, onClose, onSave }) => {
                           />
                         </td>
                         <td className="px-4 py-3">
-                          <select
+                          <input
+                            type="number"
+                            required
+                            min="0"
+                            step="0.01"
                             value={item.tvaRate}
                             onChange={(e) => updateItem(index, 'tvaRate', parseFloat(e.target.value))}
-                            className="w-full px-3 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-blue-200 focus:border-blue-500"
-                          >
-                            <option value={0}>0%</option>
-                            <option value={7}>7%</option>
-                            <option value={13}>13%</option>
-                            <option value={19}>19%</option>
-                          </select>
+                            className="w-full px-3 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-green-200 focus:border-green-500"
+                          />
                         </td>
                         <td className="px-4 py-3 text-right font-medium">
                           {totalHT.toFixed(3)} TND

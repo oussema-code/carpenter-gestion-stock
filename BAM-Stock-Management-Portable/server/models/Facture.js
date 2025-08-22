@@ -28,6 +28,12 @@ class Facture {
     } = factureData;
     
     try {
+      // Debug log before stringifying items
+      if (items) {
+        items.forEach((item, idx) => {
+          console.log(`[PORTABLE SERVER] Facture Create - Item ${idx} TVA Rate before save: type=${typeof item.tvaRate}, value=${item.tvaRate}`);
+        });
+      }
       const stmt = db.prepare(`
         INSERT INTO factures (
           factureId, company_name, company_address, company_phone, company_email,
@@ -79,10 +85,16 @@ class Facture {
     const results = stmt.all(...params);
     
     // Parse items JSON for each result
-    return results.map(facture => ({
-      ...facture,
-      items: JSON.parse(facture.items || '[]')
-    }));
+    return results.map(facture => {
+      const parsedItems = JSON.parse(facture.items || '[]');
+      parsedItems.forEach((item, idx) => {
+        console.log(`[PORTABLE SERVER] Facture ${facture.factureId} - Item ${idx} TVA Rate (findAll): type=${typeof item.tvaRate}, value=${item.tvaRate}`); // Debug log
+      });
+      return {
+        ...facture,
+        items: parsedItems
+      };
+    });
   }
   
   static async findById(id) {
@@ -91,7 +103,11 @@ class Facture {
     const result = stmt.get(id);
     
     if (result) {
-      result.items = JSON.parse(result.items || '[]');
+      const parsedItems = JSON.parse(result.items || '[]');
+      parsedItems.forEach((item, idx) => {
+        console.log(`[PORTABLE SERVER] Facture ${result.factureId} - Item ${idx} TVA Rate (findById): type=${typeof item.tvaRate}, value=${item.tvaRate}`); // Debug log
+      });
+      result.items = parsedItems;
     }
     
     return result;
@@ -120,6 +136,10 @@ class Facture {
     
     // Handle items serialization
     if (updateData.items) {
+      // Debug log before stringifying items
+      updateData.items.forEach((item, idx) => {
+        console.log(`[PORTABLE SERVER] Facture Update - Item ${idx} TVA Rate before save: type=${typeof item.tvaRate}, value=${item.tvaRate}`);
+      });
       updateData.items = JSON.stringify(updateData.items);
     }
     
